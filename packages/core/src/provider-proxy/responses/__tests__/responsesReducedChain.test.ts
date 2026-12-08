@@ -269,7 +269,7 @@ describe('reduced Responses target chains', () => {
     expect(JSON.stringify(upstreamBody)).not.toContain('future_field');
   });
 
-  it.each(targets)('$name preserves tool-result images or rejects them before fetching', async ({
+  it.each(targets)('$name preserves tool-result images', async ({
     name,
     transformer,
     responseBody,
@@ -304,13 +304,24 @@ describe('reduced Responses target chains', () => {
       },
     });
 
-    if (name === 'OpenAI Chat') {
-      await expect(pending).rejects.toThrow('OpenAI Chat tool results cannot contain images');
-      expect(upstreamBody).toBeUndefined();
-      return;
-    }
     await pending;
     expect(upstreamBody).toBeDefined();
+    if (name === 'OpenAI Chat') {
+      // A chat tool message carries text only: the image rides the user turn
+      // that follows the tool run instead of being refused.
+      const messages = upstreamBody!.messages as Array<Record<string, unknown>>;
+      const toolIndex = messages.findIndex((message) => message.role === 'tool');
+      expect(toolIndex).toBeGreaterThan(0);
+      expect(messages[toolIndex]).toMatchObject({ tool_call_id: 'call_image', content: 'screenshot' });
+      expect(messages[toolIndex + 1]).toMatchObject({
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Image returned by tool call call_image:' },
+          { type: 'image_url', image_url: { url: 'data:image/png;base64,QUJD' } },
+        ],
+      });
+      return;
+    }
     if (name === 'Anthropic') {
       const blocks = (upstreamBody!.messages as Array<{ content: unknown }>).flatMap(
         (message) => Array.isArray(message.content) ? message.content as Array<Record<string, unknown>> : [],

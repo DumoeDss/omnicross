@@ -20,7 +20,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { OpenAITransformer } from '../transformers/OpenAITransformer';
-import type { LLMProvider, TransformerContext, UnifiedChatRequest } from '../types';
+import type {
+  ImageContent,
+  LLMProvider,
+  TransformerContext,
+  UnifiedChatRequest,
+  UnifiedMessage,
+} from '../types';
 import {
   markReasoningReplayRequired,
   reasoningReplayKey,
@@ -252,6 +258,128 @@ describe('OpenAITransformer — content normalization', () => {
       }),
     );
     expect((nullOut.messages as Array<Record<string, unknown>>)[0]?.content).toBeNull();
+  });
+});
+
+describe('OpenAITransformer — tool-result media', () => {
+  const image: ImageContent = {
+    type: 'image_url',
+    image_url: { url: 'data:image/png;base64,QUJD' },
+    media_type: 'image/png',
+  };
+  const call = { id: 'call_image', type: 'function' as const, function: { name: 'view_image', arguments: '{}' } };
+  const toolResult = (content: UnifiedMessage['content']): UnifiedMessage => ({
+    role: 'tool',
+    tool_call_id: 'call_image',
+    content,
+  });
+  const label = { type: 'text', text: 'Image returned by tool call call_image:' };
+  const moved = '[image output: attached in the following user message]';
+
+  it('moves an image out of the tool result into the user turn after the tool run', async () => {
+    const out = await encode(req({
+      messages: [
+        { role: 'assistant', content: null, tool_calls: [call] },
+        toolResult([{ type: 'text', text: 'screenshot taken' }, image]),
+      ],
+    }));
+    expect(out.messages).toEqual([
+      { role: 'assistant', content: null, tool_calls: [call] },
+      { role: 'tool', tool_call_id: 'call_image', content: 'screenshot taken' },
+      { role: 'user', content: [label, image] },
+    ]);
+  });
+
+  it('keeps an image-only result non-empty and notes where the image went', async () => {
+    const out = await encode(req({ messages: [toolResult([image])] }));
+    expect(out.messages).toEqual([
+      { role: 'tool', tool_call_id: 'call_image', content: moved },
+      { role: 'user', content: [label, image] },
+    ]);
+  });
+
+  it('merges into the user turn that owned the tool results when it is next in line', async () => {
+    const out = await encode(req({
+      messages: [
+        { role: 'assistant', content: null, tool_calls: [call] },
+        toolResult([image]),
+        { role: 'user', content: 'and what about the top-left corner?' },
+      ],
+    }));
+    const messages = out.messages as Array<Record<string, unknown>>;
+    expect(messages).toHaveLength(3);
+    expect(messages[2]).toEqual({
+      role: 'user',
+      content: [label, image, { type: 'text', text: 'and what about the top-left corner?' }],
+    });
+  });
+
+  it('delivers before a non-user message that ends the tool run', async () => {
+    const out = await encode(req({
+      messages: [
+        { role: 'assistant', content: null, tool_calls: [call] },
+        toolResult([image]),
+        { role: 'assistant', content: 'it is a red square' },
+      ],
+    }));
+    expect((out.messages as Array<{ role: string }>).map((message) => message.role)).toEqual([
+      'assistant', 'tool', 'user', 'assistant',
+    ]);
+  });
+
+  it('delivers a whole tool run as one user turn after its last tool answer', async () => {
+    const otherCall = { ...call, id: 'call_text' };
+    const out = await encode(req({
+      messages: [
+        { role: 'assistant', content: null, tool_calls: [call, otherCall] },
+        toolResult([image]),
+        { role: 'tool', tool_call_id: 'call_text', content: 'notes.txt' },
+      ],
+    }));
+    expect(out.messages).toEqual([
+      { role: 'assistant', content: null, tool_calls: [call, otherCall] },
+      { role: 'tool', tool_call_id: 'call_image', content: moved },
+      { role: 'tool', tool_call_id: 'call_text', content: 'notes.txt' },
+      { role: 'user', content: [label, image] },
+    ]);
+  });
+
+  it('replaces the image with a placeholder on a model known to take no image input', async () => {
+    const textOnly = {
+      ...provider,
+      modelConfigs: [{ id: 'deepseek-v4-pro', name: 'p', enabled: true, vision: false }],
+    } as LLMProvider;
+    const request = req({ messages: [toolResult([{ type: 'text', text: 'screenshot taken' }, image])] });
+    const out = await new OpenAITransformer().transformRequestIn(request, textOnly, ctx);
+    expect(out.messages).toEqual([{
+      role: 'tool',
+      tool_call_id: 'call_image',
+      content: 'screenshot taken\n[image omitted: the target model does not support image input]',
+    }]);
+    expect((request as unknown as { _transformWarnings?: unknown })._transformWarnings).toEqual([
+      { field: 'messages[tool].content', target: 'openai-chat' },
+    ]);
+  });
+
+  it('marks a failed image-only result as failed and still delivers the image', async () => {
+    const out = await encode(req({ messages: [{ ...toolResult([image]), is_error: true }] }));
+    expect(out.messages).toEqual([
+      { role: 'tool', tool_call_id: 'call_image', content: `Tool execution failed.\n${moved}` },
+      { role: 'user', content: [label, image] },
+    ]);
+  });
+
+  it('leaves text-only tool results byte-identical', async () => {
+    const out = await encode(req({
+      messages: [
+        toolResult('a.txt'),
+        toolResult([{ type: 'text', text: 'a' }, { type: 'text', text: 'b' }]),
+      ],
+    }));
+    expect(out.messages).toEqual([
+      { role: 'tool', tool_call_id: 'call_image', content: 'a.txt' },
+      { role: 'tool', tool_call_id: 'call_image', content: 'a\nb' },
+    ]);
   });
 });
 
