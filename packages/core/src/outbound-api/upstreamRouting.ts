@@ -12,7 +12,8 @@
  * Derived binding shape, per (key, target, endpoint):
  * - `keyScope: 'selected'`, scoped to the key — so a migrated key's derived
  *   bindings occupy the scoped tier and suppress any legacy all-scope routes;
- * - `priority` = the target's index in the key's list (routing = list order);
+ * - `priority` = the target's index in the key's list (routing = list order,
+ *   re-ranked by match specificity under `upstreamMatchOrder: 'exact-first'`);
  * - `fallback: 'next'` — a can-serve miss yields to the next upstream (D1);
  * - `modelMode: 'mapped'` + the upstream's NAME-keyed mapping rows when the
  *   upstream has any (exact-before-wildcard via the existing matcher), else

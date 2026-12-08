@@ -1755,6 +1755,7 @@ function outboundServerConfigInput(
     imagesEnabled: config.images?.enabled === true,
     endpoints: config.endpoints,
     bindings: config.bindings,
+    upstreamMatchOrder: config.upstreamMatchOrder,
     port: config.port,
     userMessageQueue: config.userMessageQueue,
     concurrencyQueue: config.concurrencyQueue,

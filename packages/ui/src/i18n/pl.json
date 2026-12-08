@@ -790,7 +790,7 @@
         "modelRestrictionEmptyAllowlistWarning": "An enabled allowlist with no models denies every request."
       },
       "upstream": {
-        "dialogDesc": "Wybierz serwery nadrzędne dla tego klucza i ustaw ich kolejność (kolejność = priorytet; wcześniejsze pozycje obsługują żądania jako pierwsze, późniejsze są kandydatami awaryjnymi). Zapisanie zawsze przechowuje jawny wybór; brak wyboru powoduje odrzucanie każdego żądania.",
+        "dialogDesc": "Wybierz serwery nadrzędne dla tego klucza i ustaw ich kolejność. Sposób zastosowania kolejności zależy od ustawienia dopasowania serwerów nadrzędnych w podsumowaniu bramy. Zapisanie zawsze przechowuje jawny wybór; brak wyboru powoduje odrzucanie każdego żądania.",
         "dialogTitle": "Edytuj powiązanie z serwerami nadrzędnymi dla {{name}}",
         "edit": "Powiązanie z serwerami nadrzędnymi",
         "emptyCatalog": "Brak dostępnych serwerów nadrzędnych — najpierw dodaj dostawcę lub subskrypcję na stronie „Serwery nadrzędne“.",
@@ -806,7 +806,7 @@
         "mappingTarget": "Identyfikator modelu nadrzędnego",
         "mappingTitle": "Edytuj mapowania modeli dla {{name}}",
         "orderDown": "Przenieś w dół",
-        "orderHint": "Zaznacz, a następnie ustaw kolejność strzałkami — wcześniejsze pozycje obsługują żądania jako pierwsze, późniejsze są kandydatami awaryjnymi. Brak zaznaczenia pozostawia klucz zdolny do uwierzytelniania, ale każde żądanie jest odrzucane.",
+        "orderHint": "Zaznacz, a następnie ustaw kolejność strzałkami — wcześniejsze pozycje wygrywają, gdy kilka serwerów nadrzędnych pasuje do żądania równie dokładnie. Brak zaznaczenia pozostawia klucz zdolny do uwierzytelniania, ale każde żądanie jest odrzucane.",
         "orderUp": "Przenieś w górę",
         "summaryAll": "Wybrano wszystkie serwery nadrzędne",
         "summaryExplicit": "{{count}} serwer(y) nadrzędne",
@@ -879,6 +879,12 @@
       "description": "Określa, czy nowo utworzony klucz dostępu rozpoczyna ze wszystkimi zaznaczonymi serwerami nadrzędnymi czy bez żadnego (klucz bez zaznaczonych serwerów nadrzędnych odrzuca żądania).",
       "label": "Domyślny wybór serwerów nadrzędnych dla nowych kluczy",
       "none": "Nic nie zaznaczono"
+    },
+    "upstreamMatchOrder": {
+      "label": "Dopasowanie serwerów nadrzędnych",
+      "description": "Sposób, w jaki klucz powiązany z wieloma serwerami nadrzędnymi wybiera jeden dla każdego żądania. „Najdokładniejsze dopasowanie najpierw” wysyła żądanie do serwera, którego tabela mapowania najdokładniej wskazuje model (dokładny wiersz, potem symbol wieloznaczny, potem *); kolejność klucza rozstrzyga tylko remisy. „Kolejność serwerów najpierw” obsługuje wcześniejszy serwer i ustępuje tylko wtedy, gdy nie może obsłużyć modelu.",
+      "exactFirst": "Najdokładniejsze dopasowanie najpierw",
+      "upstreamOrder": "Kolejność serwerów najpierw"
     }
   },
   "search": {

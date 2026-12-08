@@ -53,6 +53,7 @@ import type {
   OutboundApiServerConfig,
   OutboundEndpoint,
   OutboundProxyConfig,
+  UpstreamMatchOrder,
   UserMessageQueueConfig,
 } from './types';
 
@@ -935,6 +936,11 @@ export function normalizeUpstreamModelMappingForce(
   return Object.keys(result).length > 0 ? result : undefined;
 }
 
+/** The upstream match order, or the default for an absent or unknown value. */
+function normalizeUpstreamMatchOrder(value: unknown): UpstreamMatchOrder {
+  return value === 'upstream-order' ? 'upstream-order' : 'exact-first';
+}
+
 /** The default server config: disabled, loopback, four blank endpoints. */
 export function defaultServerConfig(): OutboundApiServerConfig {
   const queues = normalizeQueueSegments(undefined);
@@ -947,6 +953,7 @@ export function defaultServerConfig(): OutboundApiServerConfig {
     upstreamModelMappings: undefined,
     upstreamModelMappingForce: undefined,
     defaultKeyUpstreamBinding: 'none',
+    upstreamMatchOrder: 'exact-first',
     userMessageQueue: queues.userMessageQueue,
     concurrencyQueue: queues.concurrencyQueue,
     accountHealth: normalizeAccountHealth(undefined),
@@ -998,6 +1005,7 @@ export function normalizeServerConfig(
     upstreamModelMappings: normalizeUpstreamModelMappings(raw.upstreamModelMappings),
     upstreamModelMappingForce: normalizeUpstreamModelMappingForce(raw.upstreamModelMappingForce),
     defaultKeyUpstreamBinding: raw.defaultKeyUpstreamBinding === 'all' ? 'all' : 'none',
+    upstreamMatchOrder: normalizeUpstreamMatchOrder(raw.upstreamMatchOrder),
     upstreamMigrationDone: raw.upstreamMigrationDone === true ? true : undefined,
     userMessageQueue: queues.userMessageQueue,
     concurrencyQueue: queues.concurrencyQueue,
@@ -1059,6 +1067,7 @@ export function mergeServerConfig(
         ? patch.upstreamModelMappingForce
         : current.upstreamModelMappingForce,
     defaultKeyUpstreamBinding: patch.defaultKeyUpstreamBinding ?? current.defaultKeyUpstreamBinding,
+    upstreamMatchOrder: patch.upstreamMatchOrder ?? current.upstreamMatchOrder,
     upstreamMigrationDone: patch.upstreamMigrationDone ?? current.upstreamMigrationDone,
     port: patch.port ?? current.port,
     userMessageQueue: patch.userMessageQueue ?? current.userMessageQueue,

@@ -790,7 +790,7 @@
         "modelRestrictionEmptyAllowlistWarning": "An enabled allowlist with no models denies every request."
       },
       "upstream": {
-        "dialogDesc": "Wählen Sie die Upstreams dieses Schlüssels aus und ordnen Sie sie an (Reihenfolge = Priorität; frühere Einträge werden zuerst bedient, spätere sind Fallback-Kandidaten). Das Speichern legt immer die explizite Auswahl ab; ohne Auswahl wird jede Anfrage abgelehnt.",
+        "dialogDesc": "Wählen Sie die Upstreams dieses Schlüssels aus und ordnen Sie sie an. Wie die Reihenfolge angewendet wird, hängt von der Einstellung zum Upstream-Auswahlverfahren in der Gateway-Übersicht ab. Das Speichern legt immer die explizite Auswahl ab; ohne Auswahl wird jede Anfrage abgelehnt.",
         "dialogTitle": "Upstream-Bindung für {{name}} bearbeiten",
         "edit": "Upstream-Bindung",
         "emptyCatalog": "Keine Upstreams verfügbar — fügen Sie zuerst auf der Upstreams-Seite einen Anbieter oder ein Abonnement hinzu.",
@@ -806,7 +806,7 @@
         "mappingTarget": "Upstream-Modell-ID",
         "mappingTitle": "Modell-Mappings für {{name}} bearbeiten",
         "orderDown": "Nach unten",
-        "orderHint": "Wählen Sie aus und ordnen Sie mit den Pfeilen — frühere Einträge werden zuerst bedient, spätere sind Fallback-Kandidaten. Ohne Auswahl kann sich der Schlüssel zwar authentifizieren, doch jede Anfrage wird abgelehnt.",
+        "orderHint": "Wählen Sie aus und ordnen Sie mit den Pfeilen — frühere Einträge gewinnen, wenn mehrere Upstreams eine Anfrage gleich gut treffen. Ohne Auswahl kann sich der Schlüssel zwar authentifizieren, doch jede Anfrage wird abgelehnt.",
         "orderUp": "Nach oben",
         "summaryAll": "Alle Upstreams ausgewählt",
         "summaryExplicit": "{{count}} Upstream(s)",
@@ -879,6 +879,12 @@
       "description": "Legt fest, ob ein neu erstellter Zugriffsschlüssel mit allen ausgewählten Upstreams oder ohne Auswahl startet (ein Schlüssel ohne ausgewählten Upstream lehnt Anfragen ab).",
       "label": "Standard-Upstream-Auswahl für neue Schlüssel",
       "none": "Keine ausgewählt"
+    },
+    "upstreamMatchOrder": {
+      "label": "Upstream-Auswahlverfahren",
+      "description": "Wie ein Schlüssel mit mehreren Upstreams pro Anfrage einen auswählt. „Genauer Treffer zuerst“ sendet die Anfrage an den Upstream, dessen Mapping-Tabelle das Modell am spezifischsten benennt (exakte Zeile, dann Wildcard, dann *); die Reihenfolge des Schlüssels entscheidet nur bei Gleichstand. „Upstream-Reihenfolge zuerst“ bedient über den früheren Upstream und weicht nur aus, wenn dieser das Modell nicht bedienen kann.",
+      "exactFirst": "Genauer Treffer zuerst",
+      "upstreamOrder": "Upstream-Reihenfolge zuerst"
     }
   },
   "search": {

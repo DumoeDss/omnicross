@@ -790,7 +790,7 @@
         "modelRestrictionEmptyAllowlistWarning": "An enabled allowlist with no models denies every request."
       },
       "upstream": {
-        "dialogDesc": "Selecione os upstreams desta chave e ordene-os (a ordem = a prioridade; as primeiras entradas são servidas primeiro, as restantes são candidatas a fallback). Ao guardar, a seleção explícita é sempre armazenada; se não selecionar nenhum, todos os pedidos são rejeitados.",
+        "dialogDesc": "Selecione os upstreams desta chave e ordene-os. Como a ordem é aplicada depende da definição de correspondência dos upstreams na panorâmica do gateway. Ao guardar, a seleção explícita é sempre armazenada; se não selecionar nenhum, todos os pedidos são rejeitados.",
         "dialogTitle": "Editar a associação de upstream de {{name}}",
         "edit": "Associação de upstream",
         "emptyCatalog": "Não há upstreams disponíveis — adicione primeiro um fornecedor ou uma subscrição na página de Upstreams.",
@@ -806,7 +806,7 @@
         "mappingTarget": "Id do modelo do upstream",
         "mappingTitle": "Editar os mapeamentos de modelos de {{name}}",
         "orderDown": "Mover para baixo",
-        "orderHint": "Selecione e ordene com as setas — as primeiras entradas são servidas primeiro, as restantes são candidatas a fallback. Se não selecionar nenhum, a chave continua a poder autenticar-se, mas todos os pedidos são rejeitados.",
+        "orderHint": "Selecione e ordene com as setas — as primeiras entradas ganham quando vários upstreams correspondem igualmente a um pedido. Se não selecionar nenhum, a chave continua a poder autenticar-se, mas todos os pedidos são rejeitados.",
         "orderUp": "Mover para cima",
         "summaryAll": "Todos os upstreams selecionados",
         "summaryExplicit": "{{count}} upstream(s)",
@@ -879,6 +879,12 @@
       "description": "Define se uma chave de acesso recentemente criada começa com todos os upstreams selecionados ou com nenhum (uma chave sem upstream selecionado rejeita pedidos).",
       "label": "Seleção de upstream predefinida para novas chaves",
       "none": "Nenhum selecionado"
+    },
+    "upstreamMatchOrder": {
+      "label": "Correspondência dos upstreams",
+      "description": "Como é que uma chave ligada a vários upstreams escolhe um para cada pedido. \"Correspondência exata primeiro\" envia o pedido para o upstream cuja tabela de mapeamento indica o modelo de forma mais específica (linha exata, depois caráter universal, depois *); a ordem da chave decide apenas empates. \"Ordem dos upstreams primeiro\" serve pelo upstream anterior e só cede quando este não pode servir o modelo.",
+      "exactFirst": "Correspondência exata primeiro",
+      "upstreamOrder": "Ordem dos upstreams primeiro"
     }
   },
   "search": {

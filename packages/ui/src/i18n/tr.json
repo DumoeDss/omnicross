@@ -790,7 +790,7 @@
         "modelRestrictionEmptyAllowlistWarning": "An enabled allowlist with no models denies every request."
       },
       "upstream": {
-        "dialogDesc": "Bu anahtarın upstream'lerini seçin ve sıralayın (sıra = öncelik; önceki girdiler önce hizmet verir, sonrakiler yedek adaylarıdır). Kaydetme, her zaman açık seçimi kaydeder; hiçbir şey seçilmezse tüm istekler reddedilir.",
+        "dialogDesc": "Bu anahtarın upstream'lerini seçin ve sıralayın. Sıranın nasıl uygulanacağı ağ geçidi genel bakışındaki upstream eşleştirme ayarına bağlıdır. Kaydetme, her zaman açık seçimi kaydeder; hiçbir şey seçilmezse tüm istekler reddedilir.",
         "dialogTitle": "{{name}} için upstream bağlamasını düzenle",
         "edit": "Upstream bağlaması",
         "emptyCatalog": "Kullanılabilir upstream yok — önce Upstreams sayfasından bir sağlayıcı veya abonelik ekleyin.",
@@ -806,7 +806,7 @@
         "mappingTarget": "Upstream model kimliği",
         "mappingTitle": "{{name}} için model eşlemelerini düzenle",
         "orderDown": "Aşağı taşı",
-        "orderHint": "Oklarla seçin ve sıralayın — önceki girdiler önce hizmet verir, sonrakiler yedek adaylarıdır. Hiçbir şey seçilmezse anahtar kimlik doğrulaması yapabilir ama tüm istekler reddedilir.",
+        "orderHint": "Oklarla seçin ve sıralayın — birkaç upstream bir isteğe eşit derecede denk geldiğinde önceki girdiler kazanır. Hiçbir şey seçilmezse anahtar kimlik doğrulaması yapabilir ama tüm istekler reddedilir.",
         "orderUp": "Yukarı taşı",
         "summaryAll": "Tüm upstream'ler seçildi",
         "summaryExplicit": "{{count}} upstream",
@@ -879,6 +879,12 @@
       "description": "Yeni oluşturulan bir erişim anahtarının tüm upstream'ler seçili mi yoksa hiçbiri seçili değil mi olarak başlayacağı (upstream seçilmemiş bir anahtar istekleri reddeder).",
       "label": "Yeni anahtarlar için varsayılan upstream seçimi",
       "none": "Hiçbiri seçilmedi"
+    },
+    "upstreamMatchOrder": {
+      "label": "Upstream eşleştirme",
+      "description": "Birden fazla upstream'e bağlı bir anahtarın her istek için nasıl birini seçtiği. \"Önce tam eşleşme\" isteği, eşleme tablosu modeli en spesifik şekilde adlandıran upstream'e gönderir (tam satır, sonra joker, sonra *); anahtarın sırası yalnızca eşitlikte belirleyicidir. \"Önce upstream sırası\" önceki upstream'den hizmet verir ve yalnızca modeli hizmetleyemediğinde yerini bırakır.",
+      "exactFirst": "Önce tam eşleşme",
+      "upstreamOrder": "Önce upstream sırası"
     }
   },
   "search": {

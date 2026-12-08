@@ -790,7 +790,7 @@
         "modelRestrictionEmptyAllowlistWarning": "An enabled allowlist with no models denies every request."
       },
       "upstream": {
-        "dialogDesc": "Välj denna nyckels uppströmmar och ordna dem (ordning = prioritet; tidigare poster servas först, senare är reservkandidater). När du sparar sparas alltid det uttryckliga valet; väljer du inget avvisas varje förfrågan.",
+        "dialogDesc": "Välj denna nyckels uppströmmar och ordna dem. Hur ordningen tillämpas beror på inställningen för matchning av uppströmmar i gatewayöversikten. När du sparar sparas alltid det uttryckliga valet; väljer du inget avvisas varje förfrågan.",
         "dialogTitle": "Redigera uppströmskoppling för {{name}}",
         "edit": "Uppströmskoppling",
         "emptyCatalog": "Inga uppströmmar tillgängliga — lägg till en leverantör eller prenumeration på sidan Uppströmmar först.",
@@ -806,7 +806,7 @@
         "mappingTarget": "Uppströmmens modell-id",
         "mappingTitle": "Redigera modellmappningar för {{name}}",
         "orderDown": "Flytta nedåt",
-        "orderHint": "Välj och ordna med pilarna — tidigare poster servas först, senare är reservkandidater. Om inget väljs kan nyckeln fortfarande autentisera sig, men varje förfrågan avvisas.",
+        "orderHint": "Välj och ordna med pilarna — tidigare poster vinner när flera uppströmmar matchar en förfrågan lika bra. Om inget väljs kan nyckeln fortfarande autentisera sig, men varje förfrågan avvisas.",
         "orderUp": "Flytta uppåt",
         "summaryAll": "Alla uppströmmar valda",
         "summaryExplicit": "{{count}} uppströmmar",
@@ -879,6 +879,12 @@
       "description": "Huruvida en nyligen skapad åtkomstnyckel startar med alla uppströmmar valda eller inga (en nyckel utan vald uppström avvisar förfrågningar).",
       "label": "Standardval av uppströmmar för nya nycklar",
       "none": "Inget valt"
+    },
+    "upstreamMatchOrder": {
+      "label": "Matchning av uppströmmar",
+      "description": "Hur en nyckel som är kopplad till flera uppströmmar väljer en per förfrågan. \"Exakt träff först\" skickar förfrågan till den uppström vars mappningstabell namnger modellen mest specifikt (exakt rad, sedan jokertecken, sedan *); nyckelns ordning avgör bara vid lika. \"Uppströmsordning först\" betjänar från den tidigare uppströmmen och viker bara när den inte kan betjäna modellen.",
+      "exactFirst": "Exakt träff först",
+      "upstreamOrder": "Uppströmsordning först"
     }
   },
   "search": {

@@ -790,7 +790,7 @@
         "modelRestrictionEmptyAllowlistWarning": "An enabled allowlist with no models denies every request."
       },
       "upstream": {
-        "dialogDesc": "Vyberte nadřazené servery tohoto klíče a seřaďte je (pořadí = priorita; dřívější položky obsluhují požadavky jako první, pozdější jsou záložními kandidáty). Uložení vždy uchová explicitní výběr; prázdný výběr znamená odmítnutí všech požadavků.",
+        "dialogDesc": "Vyberte nadřazené servery tohoto klíče a seřaďte je. Jak se pořadí uplatní, záleží na nastavení porovnávání nadřazených serverů v přehledu brány. Uložení vždy uchová explicitní výběr; prázdný výběr znamená odmítnutí všech požadavků.",
         "dialogTitle": "Upravit napojení na nadřazené servery pro {{name}}",
         "edit": "Napojení na nadřazené servery",
         "emptyCatalog": "Nejsou k dispozici žádné nadřazené servery — nejprve přidejte poskytovatele nebo předplatné na stránce „Nadřazené servery“.",
@@ -806,7 +806,7 @@
         "mappingTarget": "ID modelu nadřazeného serveru",
         "mappingTitle": "Upravit mapování modelů pro {{name}}",
         "orderDown": "Přesunout dolů",
-        "orderHint": "Vyberte a seřaďte pomocí šipek — dřívější položky obsluhují požadavky jako první, pozdější jsou záložními kandidáty. Prázdný výběr ponechá klíč schopný autentizace, ale každý požadavek bude odmítnut.",
+        "orderHint": "Vyberte a seřaďte pomocí šipek — dřívější položky vyhrávají, když několik nadřazených serverů odpovídá požadavku stejně přesně. Prázdný výběr ponechá klíč schopný autentizace, ale každý požadavek bude odmítnut.",
         "orderUp": "Přesunout nahoru",
         "summaryAll": "Vybrány všechny nadřazené servery",
         "summaryExplicit": "{{count}} nadřazených serverů",
@@ -879,6 +879,12 @@
       "description": "Určuje, zda nově vytvořený přístupový klíč začíná se všemi vybranými nadřazenými servery, nebo s žádným (klíč bez vybraného nadřazeného serveru odmítá požadavky).",
       "label": "Výchozí výběr nadřazených serverů pro nové klíče",
       "none": "Nevybráno nic"
+    },
+    "upstreamMatchOrder": {
+      "label": "Porovnávání nadřazených serverů",
+      "description": "Jak klíč svázaný s více nadřazenými servery vybírá jeden pro každý požadavek. „Přesná shoda nejprve“ odešle požadavek serveru, jehož mapa modelů pojmenuje model nejspecifičtěji (přesný řádek, pak zástupný znak, pak *); pořadí klíče rozhoduje jen při shodě. „Pořadí serverů nejprve“ obsluhuje dřívější server a ustupuje, jen když model nemůže obsloužit.",
+      "exactFirst": "Přesná shoda nejprve",
+      "upstreamOrder": "Pořadí serverů nejprve"
     }
   },
   "search": {

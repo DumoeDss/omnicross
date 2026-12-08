@@ -368,6 +368,8 @@ export interface AgentApiServiceApi {
   setNetworkBinding(networkBinding: boolean): Promise<MutationResult>;
   /** UPSTREAM ROUTING MODEL: the default binding materialized on NEW keys. */
   setDefaultKeyUpstreamBinding(mode: 'all' | 'none'): Promise<MutationResult>;
+  /** UPSTREAM ROUTING MODEL: how a key bound to several upstreams picks one per request. */
+  setUpstreamMatchOrder(order: 'exact-first' | 'upstream-order'): Promise<MutationResult>;
   /** Replace the complete independent gateway-binding aggregate. */
   updateBindings(bindings: GatewayBinding[]): Promise<MutationResult>;
   /**

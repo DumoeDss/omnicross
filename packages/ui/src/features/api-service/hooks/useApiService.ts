@@ -67,6 +67,8 @@ export interface UseApiServiceResult {
   setEnabled: (enabled: boolean) => Promise<void>;
   setNetworkBinding: (networkBinding: boolean) => Promise<void>;
   setDefaultKeyUpstreamBinding: (mode: 'all' | 'none') => Promise<void>;
+  /** How a key bound to several upstreams picks one per request (gateway-wide). */
+  setUpstreamMatchOrder: (order: 'exact-first' | 'upstream-order') => Promise<void>;
   updateBindings: (bindings: GatewayBinding[]) => Promise<void>;
   createKey: (name: string) => Promise<boolean>;
   /** Reveal a key's stored plaintext (view-key affordance); no state mutation. */
@@ -265,6 +267,13 @@ export function useApiService(): UseApiServiceResult {
   const setDefaultKeyUpstreamBinding = useCallback(
     async (mode: 'all' | 'none') => {
       await runWrite(() => agent.apiService.setDefaultKeyUpstreamBinding(mode));
+    },
+    [runWrite],
+  );
+
+  const setUpstreamMatchOrder = useCallback(
+    async (order: 'exact-first' | 'upstream-order') => {
+      await runWrite(() => agent.apiService.setUpstreamMatchOrder(order));
     },
     [runWrite],
   );
@@ -528,6 +537,7 @@ export function useApiService(): UseApiServiceResult {
     setEnabled,
     setNetworkBinding,
     setDefaultKeyUpstreamBinding,
+    setUpstreamMatchOrder,
     updateBindings,
     createKey,
     revealKey,

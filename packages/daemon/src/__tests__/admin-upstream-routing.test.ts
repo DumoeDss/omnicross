@@ -190,6 +190,7 @@ beforeEach(async () => {
     networkBinding: serverConfig.networkBinding,
     endpoints: serverConfig.endpoints,
     bindings: await assembledGatewayBindings(daemon, serverConfig),
+    upstreamMatchOrder: serverConfig.upstreamMatchOrder,
     port: serverConfig.port,
   });
   await daemon.adminServer.start();

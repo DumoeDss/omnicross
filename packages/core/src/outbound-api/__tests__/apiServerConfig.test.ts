@@ -305,6 +305,17 @@ describe('mergeServerConfig', () => {
     });
     expect(merged.accountProbe).toEqual({ ...DEFAULT_ACCOUNT_PROBE, enabled: true, intervalMs: 120_000 });
   });
+
+  it('defaults the upstream match order to exact-first, coerces unknown values, keeps it through patches', () => {
+    expect(defaultServerConfig().upstreamMatchOrder).toBe('exact-first');
+    expect(normalizeServerConfig({ upstreamMatchOrder: 'upstream-order' }).upstreamMatchOrder).toBe('upstream-order');
+    // An unknown value is not a setting: it reads as the default instead of being stored.
+    expect(normalizeServerConfig({ upstreamMatchOrder: 'provider-order' }).upstreamMatchOrder).toBe('exact-first');
+
+    const current = normalizeServerConfig({ upstreamMatchOrder: 'upstream-order' });
+    expect(mergeServerConfig(current, { networkBinding: true }).upstreamMatchOrder).toBe('upstream-order');
+    expect(mergeServerConfig(current, { upstreamMatchOrder: 'exact-first' }).upstreamMatchOrder).toBe('exact-first');
+  });
 });
 
 describe('normalizeAccountProbe (subscription-account-probe #8)', () => {

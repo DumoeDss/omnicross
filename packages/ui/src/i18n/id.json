@@ -790,7 +790,7 @@
         "modelRestrictionEmptyAllowlistWarning": "An enabled allowlist with no models denies every request."
       },
       "upstream": {
-        "dialogDesc": "Pilih upstream untuk key ini dan atur urutannya (urutan = prioritas; entri lebih awal dilayani lebih dulu, entri berikutnya menjadi kandidat failover). Saat menyimpan, pilihan eksplisit selalu disimpan; tidak memilih apa pun berarti semua request ditolak.",
+        "dialogDesc": "Pilih upstream untuk key ini dan atur urutannya. Cara urutan diterapkan bergantung pada pengaturan pencocokan upstream di ringkasan gateway. Saat menyimpan, pilihan eksplisit selalu disimpan; tidak memilih apa pun berarti semua request ditolak.",
         "dialogTitle": "Edit pengikatan upstream untuk {{name}}",
         "edit": "Pengikatan upstream",
         "emptyCatalog": "Belum ada upstream yang tersedia — tambahkan provider atau subscription di halaman Upstreams terlebih dahulu.",
@@ -806,7 +806,7 @@
         "mappingTarget": "ID model upstream",
         "mappingTitle": "Edit pemetaan model untuk {{name}}",
         "orderDown": "Pindahkan ke bawah",
-        "orderHint": "Pilih lalu urutkan dengan panah — entri lebih awal dilayani lebih dulu, entri berikutnya menjadi kandidat failover. Jika tidak ada yang dipilih, key masih bisa mengautentikasi tetapi setiap request ditolak.",
+        "orderHint": "Pilih lalu urutkan dengan panah — entri lebih awal menang ketika beberapa upstream mencocok dengan request sama spesifiknya. Jika tidak ada yang dipilih, key masih bisa mengautentikasi tetapi setiap request ditolak.",
         "orderUp": "Pindahkan ke atas",
         "summaryAll": "Semua upstream dipilih",
         "summaryExplicit": "{{count}} upstream",
@@ -879,6 +879,12 @@
       "description": "Apakah access key yang baru dibuat mulai dengan semua upstream dipilih atau tidak ada yang dipilih (key tanpa upstream yang dipilih akan menolak request).",
       "label": "Pilihan upstream bawaan untuk key baru",
       "none": "Tidak ada yang dipilih"
+    },
+    "upstreamMatchOrder": {
+      "label": "Pencocokan upstream",
+      "description": "Bagaimana key yang terhubung ke beberapa upstream memilih satu untuk setiap request. \"Kecocokan persis dahulu\" mengirim request ke upstream yang tabel pemetaannya menyebut model paling spesifik (baris persis, lalu wildcard, lalu *); urutan key hanya menentukan bila seimbang. \"Urutan upstream dahulu\" dilayani oleh upstream yang lebih awal dan hanya menyerah bila tidak dapat melayani model.",
+      "exactFirst": "Kecocokan persis dahulu",
+      "upstreamOrder": "Urutan upstream dahulu"
     }
   },
   "search": {

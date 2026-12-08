@@ -265,5 +265,6 @@ export type {
   OutboundProxyConfig,
   RequestRole,
   ResponsesModelKind,
+  UpstreamMatchOrder,
   UserMessageQueueConfig,
 } from './types';
