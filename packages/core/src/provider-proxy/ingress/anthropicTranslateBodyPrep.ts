@@ -24,6 +24,12 @@
  *    FOLDED INTO `tools`: a translated request declares the set the
  *    conversation ends on, nothing deferred, and each block becomes a text
  *    note ({@link ConversationToolSet}).
+ *  - Tool search: Claude Code's `ToolSearch` answers with `tool_reference`
+ *    blocks, and Anthropic's server-side variant leaves `server_tool_use` /
+ *    `tool_search_tool_result` blocks in assistant history. Nothing is
+ *    deferred on a translated wire — the decoder declares every `defer_loading`
+ *    tool as a plain function — so references become text notes, and the
+ *    server tool (with a `tool_choice` forcing it) is dropped.
  *  - System prompts (the top-level `system`, and `system` turns inside
  *    `messages`) otherwise carry text on every wire → any other block type is
  *    an explicit 400 naming it.
@@ -87,7 +93,7 @@ export async function prepareAnthropicTranslateBody(
     } else if (!Array.isArray(message.content)) {
       kept.push(message);
     } else if (message.role !== 'system') {
-      await prepareContentBlocks(message.content, pdfBudgetMs);
+      await prepareContentBlocks(message.content, pdfBudgetMs, message.role === 'assistant');
       kept.push(message);
     } else {
       const folded = foldToolChanges(message.content, toolSet);
@@ -101,12 +107,23 @@ export async function prepareAnthropicTranslateBody(
     }
   }
   if (kept.length !== messages.length) body['messages'] = kept;
-  if (toolSet.changed) body['tools'] = toolSet.definitions();
+  if (toolSet.changed) {
+    body['tools'] = toolSet.definitions();
+    // Forcing a tool that is no longer declared would only draw a 400.
+    const choice = body['tool_choice'];
+    const forced = isRecord(choice) ? (choice.type === 'tool' ? choice.name : choice.type) : undefined;
+    if (typeof forced === 'string' && forced.startsWith('tool_search_tool')) delete body['tool_choice'];
+  }
   return body;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** Anthropic's server-side tool search: its tool type, or a `server_tool_use` name. */
+function isToolSearchTool(kind: unknown): boolean {
+  return typeof kind === 'string' && kind.startsWith('tool_search_tool') && kind !== 'tool_search_tool_result';
 }
 
 /** A system prompt is text on every wire: any other block is an explicit 400. */
@@ -131,7 +148,14 @@ class ConversationToolSet {
 
   constructor(tools: unknown) {
     for (const tool of Array.isArray(tools) ? tools : []) {
-      if (isRecord(tool) && typeof tool.name === 'string' && tool.name) {
+      if (!isRecord(tool)) continue;
+      // The server-side tool search has no counterpart on a translated wire,
+      // and with nothing deferred here there is nothing left to search for.
+      if (isToolSearchTool(tool.type)) {
+        this.changed = true;
+        continue;
+      }
+      if (typeof tool.name === 'string' && tool.name) {
         this.known.set(tool.name, tool);
         this.present.add(tool.name);
       }
@@ -188,11 +212,17 @@ function foldToolChanges(blocks: unknown[], toolSet: ConversationToolSet): unkno
   });
 }
 
-/** Prepare one block array in place: a message's blocks, or a `tool_result`'s. */
+/**
+ * Prepare one block array in place: a message's blocks, or a `tool_result`'s.
+ * `assistant` marks an assistant turn, where a server-side tool search leaves
+ * its own trace.
+ */
 async function prepareContentBlocks(
   blocks: unknown[],
   pdfBudgetMs: number | undefined,
+  assistant = false,
 ): Promise<void> {
+  const dropped: number[] = [];
   for (let i = 0; i < blocks.length; i += 1) {
     const block = blocks[i];
     if (!isRecord(block)) continue;
@@ -201,10 +231,25 @@ async function prepareContentBlocks(
       await prepareContentBlocks(block.content, pdfBudgetMs);
     } else if (block.type === 'document') {
       blocks[i] = await prepareDocumentBlock(block, pdfBudgetMs);
+    } else if (block.type === 'tool_reference') {
+      // A `ToolSearch` result names the tools it loaded; on a translated wire
+      // their definitions are simply declared, so the name is all it carries.
+      blocks[i] = { type: 'text', text: `[Tool loaded: ${String(block.tool_name ?? 'unknown')}]` };
+    } else if (assistant && block.type === 'tool_search_tool_result') {
+      const names = Array.isArray(block.content)
+        ? block.content.flatMap((item: unknown) =>
+          isRecord(item) && typeof item.tool_name === 'string' ? [item.tool_name] : [])
+        : [];
+      if (names.length) blocks[i] = { type: 'text', text: `[Tool search loaded: ${names.join(', ')}]` };
+      else dropped.push(i);
+    } else if (assistant && block.type === 'server_tool_use' && isToolSearchTool(block.name)) {
+      // The server ran the search; only its result (the branch above) matters.
+      dropped.push(i);
     } else if (block.type === 'search_result' || block.type === 'container_upload') {
       throw new UnsupportedContentBlockError(String(block.type));
     }
   }
+  for (const index of dropped.reverse()) blocks.splice(index, 1);
 }
 
 async function prepareDocumentBlock(
