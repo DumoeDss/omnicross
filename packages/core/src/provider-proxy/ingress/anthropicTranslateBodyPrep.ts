@@ -30,6 +30,11 @@
  *    deferred on a translated wire — the decoder declares every `defer_loading`
  *    tool as a plain function — so references become text notes, and the
  *    server tool (with a `tool_choice` forcing it) is dropped.
+ *  - Deferred tools: nothing is deferred on a translated wire, yet the
+ *    client's prompt still says deferred tools must be loaded through
+ *    ToolSearch first. One note at the end of the system prompt says
+ *    otherwise, or the model spends a turn searching for a schema it already
+ *    has ({@link TOOL_SEARCH_NOTE}).
  *  - System prompts (the top-level `system`, and `system` turns inside
  *    `messages`) otherwise carry text on every wire → any other block type is
  *    an explicit 400 naming it.
@@ -83,8 +88,16 @@ export async function prepareAnthropicTranslateBody(
   if (Array.isArray(system)) assertTextOnlyBlocks(system);
 
   const messages = body['messages'];
-  if (!Array.isArray(messages)) return body;
+  if (Array.isArray(messages)) await prepareMessages(messages, body, pdfBudgetMs);
+  noteLoadedTools(body);
+  return body;
+}
 
+async function prepareMessages(
+  messages: unknown[],
+  body: Record<string, unknown>,
+  pdfBudgetMs: number | undefined,
+): Promise<void> {
   const toolSet = new ConversationToolSet(body['tools']);
   const kept: unknown[] = [];
   for (const message of messages) {
@@ -114,7 +127,6 @@ export async function prepareAnthropicTranslateBody(
     const forced = isRecord(choice) ? (choice.type === 'tool' ? choice.name : choice.type) : undefined;
     if (typeof forced === 'string' && forced.startsWith('tool_search_tool')) delete body['tool_choice'];
   }
-  return body;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -124,6 +136,39 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** Anthropic's server-side tool search: its tool type, or a `server_tool_use` name. */
 function isToolSearchTool(kind: unknown): boolean {
   return typeof kind === 'string' && kind.startsWith('tool_search_tool') && kind !== 'tool_search_tool_result';
+}
+
+/**
+ * Appended to the system prompt when a translated request arrives with
+ * deferred tools — see {@link noteLoadedTools}. Exported for the tests.
+ */
+export const TOOL_SEARCH_NOTE = 'API gateway note: every tool schema in this request is already loaded, including any tool described as deferred or as needing ToolSearch first. Call those tools directly; do not call ToolSearch just to load a schema.';
+
+/**
+ * Claude Code's prompt says deferred tools must be loaded through ToolSearch
+ * before use. Nothing is deferred on a translated wire, so say so once, at the
+ * end of the system prompt — or the model spends a turn searching for a schema
+ * it already has. Preparing the same body again leaves it as it was.
+ */
+function noteLoadedTools(body: Record<string, unknown>): void {
+  const tools = Array.isArray(body['tools']) ? body['tools'] : [];
+  const searches = tools.some((tool) =>
+    isRecord(tool) && (tool.defer_loading || tool.name === 'ToolSearch'));
+  if (!searches) return;
+
+  const system = body['system'];
+  if (typeof system === 'string') {
+    if (!system.endsWith(TOOL_SEARCH_NOTE)) {
+      body['system'] = system ? `${system}\n\n${TOOL_SEARCH_NOTE}` : TOOL_SEARCH_NOTE;
+    }
+  } else if (Array.isArray(system)) {
+    const last = system[system.length - 1];
+    if (!isRecord(last) || last.text !== TOOL_SEARCH_NOTE) {
+      system.push({ type: 'text', text: TOOL_SEARCH_NOTE });
+    }
+  } else {
+    body['system'] = TOOL_SEARCH_NOTE;
+  }
 }
 
 /** A system prompt is text on every wire: any other block is an explicit 400. */
