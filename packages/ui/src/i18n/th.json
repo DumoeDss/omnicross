@@ -790,7 +790,7 @@
         "modelRestrictionEmptyAllowlistWarning": "An enabled allowlist with no models denies every request."
       },
       "upstream": {
-        "dialogDesc": "เลือก upstream ของ key นี้และจัดลำดับ (ลำดับ = ลำดับความสำคัญ รายการแรกให้บริการก่อน ส่วนรายการหลังเป็นตัวสำรองเมื่อล้มเหลว) การบันทึกจะเก็บเฉพาะรายการที่เลือกไว้เสมอ ถ้าไม่เลือกเลย ทุก request จะถูกปฏิเสธ",
+        "dialogDesc": "เลือก upstream ของ key นี้และจัดลำดับ วิธีที่ลำดับมีผลขึ้นอยู่กับการตั้งค่าการจับคู่ upstream ในภาพรวมของเกตเวย์ การบันทึกจะเก็บรายการที่เลือกไว้ชัดเจนเสมอ ถ้าไม่เลือกเลยทุก request จะถูกปฏิเสธ",
         "dialogTitle": "แก้ไขการผูก upstream ของ {{name}}",
         "edit": "การผูก upstream",
         "emptyCatalog": "ไม่มี upstream ที่พร้อมใช้งาน — เพิ่ม provider หรือ subscription ในหน้า Upstreams ก่อน",
@@ -806,7 +806,7 @@
         "mappingTarget": "model id ของ upstream",
         "mappingTitle": "แก้ไขการจับคู่โมเดลของ {{name}}",
         "orderDown": "ย้ายลง",
-        "orderHint": "เลือกแล้วจัดลำดับด้วยลูกศร — รายการแรกให้บริการก่อน ส่วนรายการหลังเป็นตัวสำรองเมื่อล้มเหลว ถ้าไม่เลือกเลย key ยังใช้ยืนยันตัวตนได้แต่ทุก request จะถูกปฏิเสธ",
+        "orderHint": "เลือกแล้วจัดลำดับด้วยลูกศร — รายการที่อยู่ก่อนชนะเมื่อหลาย upstream จับคู่กับ request ได้เท่ากัน ถ้าไม่เลือกเลย key ยังใช้ยืนยันตัวตนได้แต่ทุก request จะถูกปฏิเสธ",
         "orderUp": "ย้ายขึ้น",
         "summaryAll": "เลือก upstream ทั้งหมด",
         "summaryExplicit": "upstream {{count}} รายการ",
@@ -879,6 +879,12 @@
       "description": "กำหนดว่า access key ที่สร้างใหม่จะเริ่มด้วยการเลือก upstream ทั้งหมดหรือไม่เลือกเลย (key ที่ไม่ได้เลือก upstream ไว้จะปฏิเสธ request)",
       "label": "การเลือก upstream เริ่มต้นสำหรับ key ใหม่",
       "none": "ไม่เลือกเลย"
+    },
+    "upstreamMatchOrder": {
+      "label": "การจับคู่ upstream",
+      "description": "วิธีที่ key ที่ผูกกับหลาย upstream เลือกหนึ่งรายการต่อ request โหมด \"จับคู่แบบตรงตัวก่อน\" ส่ง request ไปยัง upstream ที่ตารางการแมประบุ model ได้เฉพาะเจาะจงที่สุด (แถวที่ตรงตัว แล้วไล่กลุ่มอักขระ แล้ว *) โดยลำดับของ key ใช้ตัดสินเฉพาะเมื่อเสมอกัน โหมด \"ลำดับ upstream ก่อน\" ให้รายการที่อยู่ก่อนให้บริการ และยกให้รายการถัดไปเฉพาะเมื่อให้บริการ model นั้นไม่ได้",
+      "exactFirst": "จับคู่แบบตรงตัวก่อน",
+      "upstreamOrder": "ลำดับ upstream ก่อน"
     }
   },
   "search": {

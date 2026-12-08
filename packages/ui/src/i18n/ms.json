@@ -790,7 +790,7 @@
         "modelRestrictionEmptyAllowlistWarning": "An enabled allowlist with no models denies every request."
       },
       "upstream": {
-        "dialogDesc": "Pilih huluan untuk kunci ini dan susun tertibnya (tertib = keutamaan; entri awal dilayan dahulu, entri kemudian ialah calon failover). Semasa menyimpan, pilihan tersurat sentiasa disimpan; tanpa sebarang pilihan, setiap permintaan ditolak.",
+        "dialogDesc": "Pilih huluan untuk kunci ini dan susun tertibnya. Cara tertib digunakan bergantung pada tetapan padanan huluan dalam ringkasan gateway. Semasa menyimpan, pilihan tersurat sentiasa disimpan; tanpa sebarang pilihan, setiap permintaan ditolak.",
         "dialogTitle": "Sunting pengikatan huluan untuk {{name}}",
         "edit": "Pengikatan huluan",
         "emptyCatalog": "Tiada huluan tersedia — tambah penyedia atau langganan di halaman Huluan dahulu.",
@@ -806,7 +806,7 @@
         "mappingTarget": "ID model huluan",
         "mappingTitle": "Sunting pemetaan model untuk {{name}}",
         "orderDown": "Alih ke bawah",
-        "orderHint": "Pilih kemudian susun dengan anak panah — entri awal dilayan dahulu, entri kemudian ialah calon failover. Tanpa sebarang pilihan, kunci masih boleh mengesahkan diri tetapi setiap permintaan ditolak.",
+        "orderHint": "Pilih kemudian susun dengan anak panah — entri awal menang apabila beberapa huluan memadankan permintaan sama khususnya. Tanpa sebarang pilihan, kunci masih boleh mengesahkan diri tetapi setiap permintaan ditolak.",
         "orderUp": "Alih ke atas",
         "summaryAll": "Semua huluan dipilih",
         "summaryExplicit": "{{count}} huluan",
@@ -879,6 +879,12 @@
       "description": "Sama ada kunci akses yang baharu dibuat bermula dengan semua huluan dipilih atau tiada yang dipilih (kunci tanpa sebarang huluan dipilih akan menolak permintaan).",
       "label": "Pilihan huluan lalai untuk kunci baharu",
       "none": "Tiada dipilih"
+    },
+    "upstreamMatchOrder": {
+      "label": "Padanan huluan",
+      "description": "Bagaimana kunci yang dipautkan kepada beberapa huluan memilih satu bagi setiap permintaan. \"Padanan tepat dahulu\" menghantar permintaan kepada huluan yang jadual pemetaannya menyebut model paling khusus (baris tepat, kemudian tanda bebas, kemudian *); susunan kunci hanya menentukan jika seri. \"Susunan huluan dahulu\" dilayan oleh huluan yang lebih awal dan hanya mengalah jika ia tidak boleh melayani model.",
+      "exactFirst": "Padanan tepat dahulu",
+      "upstreamOrder": "Susunan huluan dahulu"
     }
   },
   "search": {

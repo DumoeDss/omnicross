@@ -790,7 +790,7 @@
         "modelRestrictionEmptyAllowlistWarning": "An enabled allowlist with no models denies every request."
       },
       "upstream": {
-        "dialogDesc": "Válassza ki a kulcs upstream-jait, és rendezze őket (a sorrend = prioritás; a korábbi bejegyzések szolgálnak először, a későbbiek tartalék jelöltek). A mentés mindig a kifejezett kijelölést tárolja; ha semmit sem választ, minden kérés elutasításra kerül.",
+        "dialogDesc": "Válassza ki a kulcs upstream-jeit, és rendezze őket. A sorrend érvényesülése a gateway áttekintésében található upstream-illesztés beállításától függ. A mentés mindig a kifejezett kijelölést tárolja; ha semmit sem választ, minden kérés elutasításra kerül.",
         "dialogTitle": "Upstream-kapcsolat szerkesztése: {{name}}",
         "edit": "Upstream-kapcsolat",
         "emptyCatalog": "Nincs elérhető upstream — először adjon hozzá szolgáltatót vagy előfizetést az Upstreamek oldalon.",
@@ -806,7 +806,7 @@
         "mappingTarget": "Upstream modellazonosító",
         "mappingTitle": "Modelltérképezések szerkesztése: {{name}}",
         "orderDown": "Mozgatás lefelé",
-        "orderHint": "Válassza ki, majd rendezze a nyilakkal — a korábbi bejegyzések szolgálnak először, a későbbiek tartalék jelöltek. Ha semmit sem választ, a kulcs hitelesítani tud, de minden kérés elutasításra kerül.",
+        "orderHint": "Válassza ki, majd rendezze a nyilakkal — a korábbi bejegyzések nyernek, ha több upstream ugyanolyan jól illeszkedik egy kérésre. Ha semmit sem választ, a kulcs hitelesíteni tud, de minden kérés elutasításra kerül.",
         "orderUp": "Mozgatás felfelé",
         "summaryAll": "Az összes upstream kijelölve",
         "summaryExplicit": "{{count}} upstream",
@@ -879,6 +879,12 @@
       "description": "Azt szabályozza, hogy az újonnan létrehozott hozzáférési kulcs minden upstream kijelölésével vagy egyikkel sem indul-e (az a kulcs, amelyhez nincs upstream kijelölve, elutasítja a kéréseket).",
       "label": "Alapértelmezett upstream-kijelölés az új kulcsokhoz",
       "none": "Semmi nincs kijelölve"
+    },
+    "upstreamMatchOrder": {
+      "label": "Upstream-illesztés",
+      "description": "Hogyan választ egyet a több upstream-hez kötött kulcs minden egyes kérésnél. „Pontos egyezés először”: a kérés arra az upstream-re megy, amelyik leképezési táblája a legpontosabban nevezi meg a modellt (pontos sor, majd helyettesítő karakteres sor, majd *); a kulcs sorrendje csak döntetlennél dönt. „Upstream-sorrend először”: a korábbi upstream szolgál ki, és csak akkor adja át a kérést, ha nem tudja kiszolgálni a modellt.",
+      "exactFirst": "Pontos egyezés először",
+      "upstreamOrder": "Upstream-sorrend először"
     }
   },
   "search": {

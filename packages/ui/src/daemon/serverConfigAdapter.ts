@@ -160,6 +160,15 @@ export function createApiServiceAdapter(): AgentApiServiceApi {
       }
     },
 
+    async setUpstreamMatchOrder(order: 'exact-first' | 'upstream-order'): Promise<MutationResult> {
+      try {
+        const data = await adminClient.put<ServerPutResponse>('/server', { upstreamMatchOrder: order });
+        return applyServerPut(data);
+      } catch (err) {
+        return fail(err, 'failed to update the upstream match order');
+      }
+    },
+
     async setNetworkBinding(networkBinding: boolean): Promise<MutationResult> {
       try {
         const data = await adminClient.put<ServerPutResponse>('/server', { networkBinding });

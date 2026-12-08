@@ -790,7 +790,7 @@
         "modelRestrictionEmptyAllowlistWarning": "An enabled allowlist with no models denies every request."
       },
       "upstream": {
-        "dialogDesc": "Sélectionnez les upstreams de cette clé et ordonnez-les (ordre = priorité ; les premières entrées servent d'abord, les suivantes sont des candidates de repli). L'enregistrement stocke toujours la sélection explicite ; n'en sélectionner aucun rejette chaque requête.",
+        "dialogDesc": "Sélectionnez les upstreams de cette clé et ordonnez-les. La façon dont l'ordre s'applique dépend du réglage d'appariement des upstreams dans l'aperçu de la passerelle. L'enregistrement stocke toujours la sélection explicite ; n'en sélectionner aucun rejette chaque requête.",
         "dialogTitle": "Modifier la liaison upstream de {{name}}",
         "edit": "Liaison upstream",
         "emptyCatalog": "Aucun upstream disponible — ajoutez d'abord un fournisseur ou un abonnement sur la page Upstreams.",
@@ -806,7 +806,7 @@
         "mappingTarget": "Id de modèle upstream",
         "mappingTitle": "Modifier les mappages de modèles de {{name}}",
         "orderDown": "Descendre",
-        "orderHint": "Sélectionnez, puis ordonnez avec les flèches — les premières entrées servent d'abord, les suivantes sont des candidates de repli. Ne rien sélectionner laisse la clé s'authentifier, mais chaque requête est rejetée.",
+        "orderHint": "Sélectionnez, puis ordonnez avec les flèches — les premières entrées l'emportent lorsque plusieurs upstreams correspondent également à une requête. Ne rien sélectionner laisse la clé s'authentifier, mais chaque requête est rejetée.",
         "orderUp": "Monter",
         "summaryAll": "Tous les upstreams sélectionnés",
         "summaryExplicit": "{{count}} upstream(s)",
@@ -879,6 +879,12 @@
       "description": "Indique si une clé d'accès nouvellement créée démarre avec tous les upstreams sélectionnés ou aucun (une clé sans upstream sélectionné rejette les requêtes).",
       "label": "Sélection upstream par défaut pour les nouvelles clés",
       "none": "Aucun sélectionné"
+    },
+    "upstreamMatchOrder": {
+      "label": "Appariement des upstreams",
+      "description": "Comment une clé liée à plusieurs upstreams en choisit un pour chaque requête. « Correspondance exacte d'abord » envoie la requête à l'upstream dont la table de correspondance désigne le modèle le plus précisément (ligne exacte, puis générique, puis *) ; l'ordre de la clé ne départage que les égalités. « Ordre des upstreams d'abord » sert avec l'upstream le plus tôt dans la liste et ne cède la place que s'il ne peut pas servir le modèle.",
+      "exactFirst": "Correspondance exacte d’abord",
+      "upstreamOrder": "Ordre des upstreams d’abord"
     }
   },
   "search": {

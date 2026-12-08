@@ -49,6 +49,7 @@ import type {
   OutboundApiServerStatus,
   OutboundFormatUrls,
   SearchServerConfig,
+  UpstreamMatchOrder,
   UserMessageQueueConfig,
 } from './types';
 import { UserMessageSerialQueue } from './userMessageSerialQueue';
@@ -68,6 +69,11 @@ export interface ApplyConfigInput {
   endpoints: EndpointRoutingConfig[];
   /** Independent resource bindings; absent preserves legacy endpoint routing. */
   bindings?: GatewayBinding[];
+  /**
+   * UPSTREAM ROUTING MODEL: how a key bound to several upstreams picks one per
+   * request. Read live per request by the route resolver; absent ⇒ `exact-first`.
+   */
+  upstreamMatchOrder?: UpstreamMatchOrder;
   port?: number;
   /** User-message serial-queue segment (normalized/defaulted by core). */
   userMessageQueue?: UserMessageQueueConfig;
@@ -105,6 +111,7 @@ interface OutboundRuntimeSnapshot {
   readonly boundAddr: string;
   readonly endpoints: EndpointRoutingConfig[];
   readonly bindings: GatewayBinding[];
+  readonly upstreamMatchOrder: UpstreamMatchOrder | undefined;
   readonly userMessageQueue: UserMessageQueueConfig | undefined;
   readonly concurrencyQueue: ConcurrencyQueueConfig | undefined;
   readonly voucher: VoucherConfig | undefined;
@@ -120,6 +127,7 @@ export class OutboundApiServer {
   private boundAddr = LOOPBACK_ADDR;
   private endpoints: EndpointRoutingConfig[] = [];
   private bindings: GatewayBinding[] = [];
+  private upstreamMatchOrder: UpstreamMatchOrder | undefined;
   private userMessageQueue: UserMessageQueueConfig | undefined;
   private concurrencyQueue: ConcurrencyQueueConfig | undefined;
   private voucherConfig: VoucherConfig | undefined;
@@ -302,6 +310,7 @@ export class OutboundApiServer {
   private installConfigSnapshot(input: ApplyConfigInput): void {
     this.endpoints = input.endpoints;
     this.bindings = input.bindings ?? [];
+    this.upstreamMatchOrder = input.upstreamMatchOrder;
     this.userMessageQueue = input.userMessageQueue;
     this.concurrencyQueue = input.concurrencyQueue;
     this.voucherConfig = input.voucher;
@@ -320,6 +329,7 @@ export class OutboundApiServer {
       boundAddr: this.boundAddr,
       endpoints: this.endpoints,
       bindings: this.bindings,
+      upstreamMatchOrder: this.upstreamMatchOrder,
       userMessageQueue: this.userMessageQueue,
       concurrencyQueue: this.concurrencyQueue,
       voucher: this.voucherConfig,
@@ -333,6 +343,7 @@ export class OutboundApiServer {
   private installRuntimeSnapshot(snapshot: OutboundRuntimeSnapshot): void {
     this.endpoints = snapshot.endpoints;
     this.bindings = snapshot.bindings;
+    this.upstreamMatchOrder = snapshot.upstreamMatchOrder;
     this.userMessageQueue = snapshot.userMessageQueue;
     this.concurrencyQueue = snapshot.concurrencyQueue;
     this.voucherConfig = snapshot.voucher;
@@ -433,6 +444,7 @@ export class OutboundApiServer {
       {
         endpoints: this.endpoints,
         bindings: this.bindings,
+        upstreamMatchOrder: this.upstreamMatchOrder,
         userMessageQueue: this.userMessageQueue,
         concurrencyQueue: this.concurrencyQueue,
         voucher: this.voucherConfig,

@@ -101,6 +101,7 @@ import type {
   OutboundEndpoint,
   OutboundPermission,
   SearchServerConfig,
+  UpstreamMatchOrder,
   UserMessageQueueConfig,
 } from './types';
 import type { KeyedMutex } from './keyedMutex';
@@ -144,6 +145,11 @@ export interface OutboundRequestConfig {
   endpoints: EndpointRoutingConfig[];
   /** Independent key/resource routes; absent keeps legacy endpoint behavior. */
   bindings?: GatewayBinding[];
+  /**
+   * UPSTREAM ROUTING MODEL: how a key bound to several upstreams picks one per
+   * request. Read live per request at the route pick; absent ⇒ `exact-first`.
+   */
+  upstreamMatchOrder?: UpstreamMatchOrder;
   /**
    * User-message serial-queue segment (opt-in; `enabled` default false). When
    * present + enabled the serial queue engages for real user-message turns; the
@@ -2076,6 +2082,7 @@ export async function handleOutboundRequest(
       requestedModel,
       role,
       pinnedBindingId,
+      matchOrder: config.upstreamMatchOrder,
     });
     // Unreachable in practice — the pre-body gate above already rejects a key
     // with no candidate route and no direct tier — but keeps the resolution total.

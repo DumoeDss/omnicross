@@ -777,6 +777,11 @@ export interface OutboundApiServerConfig {
   upstreamModelMappings?: Record<string, Array<{ source: string; target: string; effort?: string }>>;
   /** UPSTREAM ROUTING MODEL: what a NEW key binds by default ('none' if absent). */
   defaultKeyUpstreamBinding?: 'all' | 'none';
+  /**
+   * UPSTREAM ROUTING MODEL: how a key bound to SEVERAL upstreams picks one per
+   * request. Absent on an older daemon ⇒ 'exact-first'.
+   */
+  upstreamMatchOrder?: 'exact-first' | 'upstream-order';
   port?: number;
   /** Per-account serial queue (OPTIONAL — absent on a pre-upgrade daemon). */
   userMessageQueue?: OutboundUserMessageQueueConfig;

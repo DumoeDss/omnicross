@@ -112,6 +112,8 @@ export async function runStart(argv: string[]): Promise<StartResult> {
       { ...daemon, subscriptionTokenWriter: daemon.credentialStore },
       serverConfig,
     ),
+    // Read live per request at the route pick.
+    upstreamMatchOrder: serverConfig.upstreamMatchOrder,
     port: serverConfig.port,
     userMessageQueue: serverConfig.userMessageQueue,
     concurrencyQueue: serverConfig.concurrencyQueue,

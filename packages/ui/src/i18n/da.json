@@ -790,7 +790,7 @@
         "modelRestrictionEmptyAllowlistWarning": "An enabled allowlist with no models denies every request."
       },
       "upstream": {
-        "dialogDesc": "Vælg denne nøgles opstrømme og rækkefør dem (rækkefølge = prioritet; tidligere poster betjenes først, senere er fallback-kandidater). Ved gemning gemmes altid det eksplicitte valg; vælges ingen, afvises alle anmodninger.",
+        "dialogDesc": "Vælg denne nøgles opstrømme og rækkefør dem. Hvordan rækkefølgen anvendes, afhænger af indstillingen for matchning af opstrømme i gateway-oversigten. Ved gemning gemmes altid det eksplicitte valg; vælges ingen, afvises alle anmodninger.",
         "dialogTitle": "Redigér opstrømskobling for {{name}}",
         "edit": "Opstrømskobling",
         "emptyCatalog": "Ingen opstrømme tilgængelige — tilføj først en udbyder eller et abonnement på siden Opstrømme.",
@@ -806,7 +806,7 @@
         "mappingTarget": "Opstrømmens model-id",
         "mappingTitle": "Redigér modeltilknytninger for {{name}}",
         "orderDown": "Flyt ned",
-        "orderHint": "Vælg og rækkefør med pilene — tidligere poster betjenes først, senere er fallback-kandidater. Uden valg kan nøglen stadig autentificere, men alle anmodninger afvises.",
+        "orderHint": "Vælg og rækkefør med pilene — tidligere poster vinder, når flere opstrømme matcher en anmodning lige godt. Uden valg kan nøglen stadig autentificere, men alle anmodninger afvises.",
         "orderUp": "Flyt op",
         "summaryAll": "Alle opstrømme valgt",
         "summaryExplicit": "{{count}} opstrømme",
@@ -879,6 +879,12 @@
       "description": "Hvorvidt en nyoprettet adgangsnøgle starter med alle opstrømme valgt eller ingen (en nøgle uden valgt opstrøm afviser anmodninger).",
       "label": "Standardvalg af opstrømme for nye nøgler",
       "none": "Intet valgt"
+    },
+    "upstreamMatchOrder": {
+      "label": "Matchning af opstrømme",
+      "description": "Hvordan en nøgle med flere opstrømme vælger en pr. anmodning. \"Præcist match først\" sender anmodningen til den opstrøm, hvis mappingtabel nævner modellen mest præcist (eksakt række, derefter jokertegn, derefter *); nøglens rækkefølge afgør kun ved lige. \"Opstrømsrækkefølge først\" betjener fra den tidligere opstrøm og viger kun, når den ikke kan betjene modellen.",
+      "exactFirst": "Præcist match først",
+      "upstreamOrder": "Opstrømsrækkefølge først"
     }
   },
   "search": {

@@ -20,7 +20,7 @@
 | 关注点 | 回答的问题 | 属主 | 配置位置 |
 | --- | --- | --- | --- |
 | 转换 | 协议格式怎么变 | 无（自动推导） | **零配置**：客户端端点 × 所选上游格式 |
-| 路由 | 集合里这次用谁 | 密钥 | 密钥详情：有序上游列表 |
+| 路由 | 集合里这次用谁 | 密钥（顺序）+ 网关（匹配方式） | 密钥详情：有序上游列表；网关概览：多上游匹配方式（`server.upstreamMatchOrder`，见 D11） |
 | 映射 | 模型名怎么翻译 | 上游 | 上游详情：名称映射表（无 = 透传原生目录） |
 
 请求生命周期（各关注点恰出现一次）：
@@ -28,14 +28,18 @@
 ```
 端点入口（客户端协议）
   → 密钥鉴权
-  → 路由：按密钥列表顺序选上游（纯调度，不读模型名）
-  → can-serve：选中的上游服务这个模型吗？不能 → 让位下一位（fallback next）
-  → 映射：按该上游映射表翻译模型名（无表透传）
+  → 选上游（server.upstreamMatchOrder，见 D11）：
+      exact-first（默认）  对每个候选上游看它自己的映射表对该模型的匹配级别
+                           （精确行 > 含固定字符的通配行 > 单独的 * / 透传），
+                           取最具体者；同级才按密钥列表顺序
+      upstream-order       按密钥列表顺序，取第一个 can-serve 的上游（原行为：
+                           不能服务 → 让位下一位，fallback next）
+  → 映射：按选中上游的映射表翻译模型名（无表透传）
   → 转换：翻译协议格式
   → 上游（订阅类型永远经内部 dispatcher 中转）
 ```
 
-**can-serve 的判定方式是上游类型的内在属性**，不是网关层机制：
+**can-serve（以及 `exact-first` 下的匹配级别）的判定依据是上游类型的内在属性**，不是网关层机制：
 
 | 上游类型 | 声明可服务名的方式 |
 | --- | --- |
@@ -55,6 +59,7 @@
 | D5 | kind 推导：命中映射行/通配即服务；映射表带通配行 → 未命中走通配；多条映射且无通配 → **写入端报错**要求补 `*`（派生层不猜） |
 | D6 | Gemini 角色模型 = 映射表角色键（`default` / `background`）；前缀派发溶解为通配映射（o 系列特判并入匹配器），独立 dispatchMode 删除 |
 | D7 | 迁移：一次性转换 + 备份 + 一个版本的回退开关；同上游跨端点映射合并为单表，同名冲突人工裁决或自动拆为第二个上游档案（同一 Provider 可重复添加 = 天然逃生门） |
+| D11 | 多上游之间怎么选是**全局**设置 `server.upstreamMatchOrder`（2026-12-08 追加，见 §9）：`exact-first`（默认，存量配置缺省亦然）/ `upstream-order`（原行为）。严格路由（`fail`）在两种方式下都占住自己的列表位置 |
 
 ## 3. 数据模型
 
@@ -106,8 +111,10 @@ assembleGatewayBindings(input: {
 
 现有解析器内部早已是三轴分解：
 
-- `candidateGatewayBindings` 优先级排序 = 路由（调度）；
-- `routeCanServe` + `fallback:'next'` = can-serve 让位谓词；
+- `candidateGatewayBindings` 优先级排序 = 路由（调度；`exact-first` 下只是同级时的平局依据）；
+- `routeCanServe` + `fallback:'next'` = can-serve 让位谓词；`routeMatchTier` 给出同一判定的
+  匹配级别（0 精确 / 1 通配 / 2 兜底），`resolveGatewayBinding` 的 `matchOrder`
+  决定按级别还是按顺序取；
 - `modelMappings` + generic handling = 映射（含通配、effort、kind 投影）；
 - 入口格式 × 目标投影的 transformer 链 = 转换。
 
@@ -197,3 +204,35 @@ assembleGatewayBindings(input: {
 - 清空编辑器时保存 `[]`，配置归一化和旧路由迁移保留该选择，防止刷新后自动恢复默认表。
 
 读取默认表不写配置；界面看到的有效表与运行时使用的表一致。既有手工表不被自动扩充或覆盖。
+
+## 9. 2026-12-08：多上游匹配方式（D11）
+
+在此之前 `resolveGatewayBinding` 只按密钥列表顺序取第一个 can-serve 的上游。`*` 行既是
+翻译兜底也算"能服务任何模型"，所以排在前面的上游只要有 `*`（多行表必须带 `*`，新建
+provider 也会自动写一条），后面的上游永远不会被咨询——即使它对该模型有精确行。
+
+新增全局设置 `server.upstreamMatchOrder`：
+
+| 取值 | 行为 |
+| --- | --- |
+| `exact-first`（默认，缺省亦然） | 候选按各自映射表对该模型的匹配级别排序：0 精确行，1 含固定字符的通配行，2 单独的 `*` / 透传 / 角色模型；同级按列表顺序 |
+| `upstream-order` | 原行为：按列表顺序取第一个 can-serve 的上游 |
+
+- 严格路由（`fallback:'fail'`，只出现在旧的下游路由和直连绑定上）始终占住列表位置：
+  它后面的候选不被考虑；它前面都服务不了时仍由它报错。
+- 全部服务不了时仍返回第一个候选（报错来源不变）；密钥范围分层先于匹配级别；
+  `x-omnicross-binding-id` 照旧只收窄候选。
+- 旧的下游路由形状同样定级：chat 模型列表里的精确名 = 0，按模型家族（kind）命中 = 1
+  （responses 的 `codex` 是兜底 kind，算 2），默认/后台模型 = 2。
+
+**行为变化（`exact-first` 下）**：
+
+- 排在后面的订阅池或 AUTO 上游会接管自己声明的模型（identity 行是精确行），不再被
+  前面的 `*` 上游改写。
+- 严格表里只有 `*` 的上游之间仍按顺序——精确匹配优先只对表里有精确行或通配行的模型
+  起作用。
+- Gemini 的角色键上游算级别 2，会输给任何点名了该模型的上游。
+
+实现：`gatewayBindingResolver.ts`（`findGatewayModelMapping` / `routeMatchTier` /
+`resolveGatewayBinding`）。配置落在 `OutboundApiServerConfig.upstreamMatchOrder`，经
+`ApplyConfigInput` → 每请求配置被读到；UI 在网关概览页「新密钥默认绑定」下方。

@@ -790,7 +790,7 @@
         "modelRestrictionEmptyAllowlistWarning": "An enabled allowlist with no models denies every request."
       },
       "upstream": {
-        "dialogDesc": "Chọn upstream cho key này và sắp xếp thứ tự (thứ tự = mức ưu tiên; mục trước được dùng trước, mục sau là ứng viên dự phòng). Khi lưu, lựa chọn tường minh luôn được ghi lại; không chọn gì thì mọi request bị từ chối.",
+        "dialogDesc": "Chọn upstream cho key này và sắp xếp thứ tự. Cách áp dụng thứ tự phụ thuộc vào cài đặt so khớp upstream trong phần tổng quan của gateway. Khi lưu, lựa chọn tường minh luôn được ghi lại; không chọn gì thì mọi request bị từ chối.",
         "dialogTitle": "Chỉnh sửa liên kết upstream cho {{name}}",
         "edit": "Liên kết upstream",
         "emptyCatalog": "Chưa có upstream nào — hãy thêm provider hoặc subscription trên trang Upstreams trước.",
@@ -806,7 +806,7 @@
         "mappingTarget": "ID mô hình upstream",
         "mappingTitle": "Chỉnh sửa ánh xạ mô hình cho {{name}}",
         "orderDown": "Chuyển xuống",
-        "orderHint": "Chọn rồi sắp xếp bằng các mũi tên — mục trước được dùng trước, mục sau là ứng viên dự phòng. Không chọn gì thì key vẫn xác thực được nhưng mọi request đều bị từ chối.",
+        "orderHint": "Chọn rồi sắp xếp bằng các mũi tên — mục trước thắng khi nhiều upstream khớp với request giống nhau. Không chọn gì thì key vẫn xác thực được nhưng mọi request đều bị từ chối.",
         "orderUp": "Chuyển lên",
         "summaryAll": "Đã chọn tất cả upstream",
         "summaryExplicit": "{{count}} upstream",
@@ -879,6 +879,12 @@
       "description": "Access key mới tạo sẽ bắt đầu với tất cả upstream được chọn hay không chọn gì (key không chọn upstream nào sẽ từ chối request).",
       "label": "Lựa chọn upstream mặc định cho key mới",
       "none": "Không chọn gì"
+    },
+    "upstreamMatchOrder": {
+      "label": "So khớp upstream",
+      "description": "Cách một key gắn với nhiều upstream chọn một upstream cho mỗi request. \"So khớp chính xác trước\" gửi request tới upstream mà bảng ánh xạ gọi tên model cụ thể nhất (dòng chính xác, rồi ký tự đại diện, rồi *); thứ tự của key chỉ dùng để phân định khi hòa. \"Thứ tự upstream trước\" dùng upstream đứng trước và chỉ nhường khi nó không thể phục vụ model.",
+      "exactFirst": "So khớp chính xác trước",
+      "upstreamOrder": "Thứ tự upstream trước"
     }
   },
   "search": {

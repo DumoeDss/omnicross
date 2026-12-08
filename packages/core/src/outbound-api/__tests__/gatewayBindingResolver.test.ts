@@ -7,7 +7,12 @@ import {
   resolveGatewayModelMapping,
   resolveGatewayModelMappingRow,
 } from '../gatewayBindingResolver';
-import type { EndpointRoutingConfig, GatewayBinding } from '../types';
+import type {
+  EndpointRoutingConfig,
+  GatewayBinding,
+  OutboundEndpoint,
+  UpstreamMatchOrder,
+} from '../types';
 
 const fallback: EndpointRoutingConfig = {
   endpoint: 'responses',
@@ -386,5 +391,163 @@ describe('gateway binding persistence compatibility', () => {
       { source: 'gpt-5.6-sol-blank', target: 'gpt-5.6-sol' },
       { source: 'gpt-5.6-sol-junk', target: 'gpt-5.6-sol' },
     ]);
+  });
+});
+
+describe('upstream match order', () => {
+  const row = (source: string, target: string) => ({ source, target });
+  /** A derived binding shape: key-scoped, `next`, one provider, a mapping table. */
+  const upstream = (
+    id: string,
+    priority: number,
+    overrides: Partial<GatewayBinding> = {},
+  ): GatewayBinding => ({
+    id,
+    name: id,
+    enabled: true,
+    keyScope: 'selected',
+    apiKeyIds: ['k'],
+    endpoint: 'messages',
+    target: { kind: 'provider', providerId: id },
+    priority,
+    fallback: 'next',
+    modelMode: 'mapped',
+    ...overrides,
+  });
+  const mapped = (id: string, priority: number, ...rows: Array<{ source: string; target: string }>) =>
+    upstream(id, priority, { modelMappings: rows });
+  const passthrough = (id: string, priority: number, overrides: Partial<GatewayBinding> = {}) =>
+    upstream(id, priority, { modelMode: 'passthrough', ...overrides });
+  const pick = (
+    bindings: GatewayBinding[],
+    requestedModel: string,
+    options: {
+      endpoint?: OutboundEndpoint;
+      matchOrder?: UpstreamMatchOrder;
+      pinnedBindingId?: string;
+    } = {},
+  ): string | undefined => resolveGatewayBinding({
+    bindings,
+    apiKeyId: 'k',
+    endpoint: options.endpoint ?? 'messages',
+    requestedModel,
+    matchOrder: options.matchOrder,
+    pinnedBindingId: options.pinnedBindingId,
+  }).binding?.id;
+
+  it('lets a later exact row beat an earlier catch-all, while list order keeps the old pick', () => {
+    const bindings = [
+      mapped('a', 0, row('*', 'a-default')),
+      mapped('b', 1, row('m', 'b-m'), row('*', 'b-default')),
+    ];
+    expect(pick(bindings, 'm')).toBe('b');
+    expect(pick(bindings, 'm', { matchOrder: 'upstream-order' })).toBe('a');
+    // No exact row anywhere: the catch-alls tie and the earlier upstream wins in both modes.
+    expect(pick(bindings, 'other')).toBe('a');
+    expect(pick(bindings, 'other', { matchOrder: 'upstream-order' })).toBe('a');
+  });
+
+  it('ranks exact above patterned wildcard above catch-all', () => {
+    expect(pick([
+      mapped('catch-all', 0, row('*', 'c')),
+      mapped('patterned', 1, row('m-*', 'p')),
+      mapped('exact', 2, row('m', 'e')),
+    ], 'm')).toBe('exact');
+    expect(pick([
+      mapped('catch-all', 0, row('*', 'c')),
+      mapped('patterned', 1, row('m-*', 'p')),
+      mapped('exact', 2, row('m', 'e')),
+    ], 'm-4')).toBe('patterned');
+    expect(pick([
+      mapped('catch-all', 0, row('*', 'c')),
+      mapped('patterned', 1, row('m-*', 'p')),
+      mapped('exact', 2, row('m', 'e')),
+    ], 'unrelated')).toBe('catch-all');
+  });
+
+  it('breaks ties by list order and skips an upstream that cannot serve', () => {
+    expect(pick([mapped('a', 0, row('m', 'a')), mapped('b', 1, row('m', 'b'))], 'm')).toBe('a');
+    expect(pick([passthrough('a', 0), mapped('b', 1, row('*', 'b'))], 'anything')).toBe('a');
+    // `a` names only `x`: it yields to `b` for everything else.
+    expect(pick([mapped('a', 0, row('x', 'a')), mapped('b', 1, row('*', 'b'))], 'x')).toBe('a');
+    expect(pick([mapped('a', 0, row('x', 'a')), mapped('b', 1, row('*', 'b'))], 'm')).toBe('b');
+  });
+
+  it('ranks passthrough with the catch-all: it loses to a named row, wins ties by order', () => {
+    const bindings = [passthrough('a', 0), mapped('b', 1, row('m', 'b-m'), row('*', 'b-default'))];
+    expect(pick(bindings, 'm')).toBe('b');
+    expect(pick(bindings, 'other')).toBe('a');
+    expect(pick(bindings, 'm', { matchOrder: 'upstream-order' })).toBe('a');
+  });
+
+  const strict = (id: string, priority: number, overrides: Partial<GatewayBinding> = {}) =>
+    upstream(id, priority, { fallback: 'fail', ...overrides });
+
+  it('keeps a strict route in its list position: nothing after it is considered', () => {
+    const bindings = [
+      mapped('a', 0, row('m*', 'a')),
+      strict('strict', 1, { modelMappings: [row('*', 's')] }),
+      mapped('b', 2, { modelMappings: [row('m', 'b')] }),
+    ];
+    // `b` has the exact row, but the strict route ahead of it blocks the rest of the list.
+    expect(pick(bindings, 'm')).toBe('a');
+    expect(pick([passthrough('a', 0), ...bindings.slice(1)], 'm')).toBe('a');
+    // Nothing before the strict route can serve: it is selected and errors in its place.
+    expect(pick([
+      mapped('a', 0, row('x', 'a')),
+      strict('strict', 1, { modelMappings: [row('y', 's')] }),
+    ], 'm')).toBe('strict');
+  });
+
+  it('promotes a strict route that names the model over an earlier passthrough', () => {
+    const bindings = [passthrough('a', 0), strict('strict', 1, { modelMappings: [row('m', 's-m')] })];
+    expect(pick(bindings, 'm')).toBe('strict');
+    expect(pick(bindings, 'm', { matchOrder: 'upstream-order' })).toBe('a');
+    // For anything else the passthrough still serves first, as in list order.
+    expect(pick(bindings, 'other')).toBe('a');
+  });
+
+  it('still selects the first candidate when nothing can serve', () => {
+    expect(pick([mapped('a', 0, row('x', 'a')), mapped('b', 1, row('y', 'b'))], 'z')).toBe('a');
+  });
+
+  it('lets a pin narrow the list before either order applies', () => {
+    const bindings = [mapped('a', 0, row('*', 'a')), mapped('b', 1, row('m', 'b-m'))];
+    expect(pick(bindings, 'm', { pinnedBindingId: 'a' })).toBe('a');
+    expect(pick(bindings, 'other', { pinnedBindingId: 'b' })).toBe('b');
+  });
+
+  it('keeps the within-table quirks when ranking: case-insensitive exact, blank targets', () => {
+    // An exact row with a blank target falls through to the wildcard tier instead.
+    expect(pick([
+      mapped('a', 0, row('m', ''), row('m-*', 'a-p')),
+      mapped('b', 1, row('m', 'b')),
+    ], ' M ')).toBe('b');
+    // A patterned row with a blank target resolves to nothing, even beside a `*`.
+    expect(pick([
+      mapped('a', 0, row('m-*', ''), row('*', 'a')),
+      mapped('b', 1, row('*', 'b')),
+    ], 'm-1')).toBe('b');
+  });
+
+  it('ranks legacy shapes too: a listed chat model is exact, a model kind is patterned', () => {
+    const chat = [
+      upstream('wild', 0, { endpoint: 'chat', modelMappings: [row('*', 'w')] }),
+      upstream('listed', 1, { endpoint: 'chat', modelMode: undefined, models: ['m'] }),
+    ];
+    expect(pick(chat, 'm', { endpoint: 'chat' })).toBe('listed');
+    expect(pick(chat, 'm', { endpoint: 'chat', matchOrder: 'upstream-order' })).toBe('wild');
+    expect(pick(chat, 'other', { endpoint: 'chat' })).toBe('wild');
+
+    const kinds = [
+      upstream('kind', 0, { modelMode: undefined, modelMap: { sonnet: 'glm,glm-4' } }),
+      mapped('wild', 1, row('*', 'w')),
+      mapped('exact', 2, row('glm-special', 'e')),
+    ];
+    expect(pick(kinds, 'claude-sonnet-4-6')).toBe('kind');
+    expect(pick(kinds, 'glm-special')).toBe('exact');
+    expect(pick(kinds, 'glm-special', { matchOrder: 'upstream-order' })).toBe('kind');
+    // An unmatched kind falls back to any configured kind: as generic as a catch-all.
+    expect(pick(kinds, 'claude-opus-4-6')).toBe('kind');
   });
 });

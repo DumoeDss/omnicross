@@ -58,6 +58,7 @@ export function ApiServicePage({ activeTab: controlledTab, onNavigate }: ApiServ
     setKeyMaxConcurrency,
     setKeyUpstreamBinding,
     setDefaultKeyUpstreamBinding,
+    setUpstreamMatchOrder,
     setKeyPolicy,
     queueStatus,
     vouchers,
@@ -154,6 +155,23 @@ export function ApiServicePage({ activeTab: controlledTab, onNavigate }: ApiServ
                       { value: 'all', label: t('apiService.upstreamDefault.all') },
                     ]}
                     aria-label={t('apiService.upstreamDefault.label')}
+                  />
+                </SettingRow>
+
+                <SettingRow
+                  label={t('apiService.upstreamMatchOrder.label')}
+                  description={t('apiService.upstreamMatchOrder.description')}
+                >
+                  <Select
+                    value={config.upstreamMatchOrder ?? 'exact-first'}
+                    onChange={(value) => void setUpstreamMatchOrder(value as 'exact-first' | 'upstream-order')}
+                    size="sm"
+                    disabled={busy}
+                    options={[
+                      { value: 'exact-first', label: t('apiService.upstreamMatchOrder.exactFirst') },
+                      { value: 'upstream-order', label: t('apiService.upstreamMatchOrder.upstreamOrder') },
+                    ]}
+                    aria-label={t('apiService.upstreamMatchOrder.label')}
                   />
                 </SettingRow>
 

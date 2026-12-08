@@ -790,7 +790,7 @@
         "modelRestrictionEmptyAllowlistWarning": "An enabled allowlist with no models denies every request."
       },
       "upstream": {
-        "dialogDesc": "Selectați upstream-urile acestei chei și ordonați-le (ordinea = prioritate; intrările anterioare sunt deservite primele, cele ulterioare sunt rezerve în caz de eșec). Salvarea stochează întotdeauna selecția explicită; dacă nu selectați nimic, fiecare cerere este respinsă.",
+        "dialogDesc": "Selectați upstream-urile acestei chei și ordonați-le. Modul în care se aplică ordinea depinde de setarea de potrivire a upstream-urilor din prezentarea generală a gateway-ului. Salvarea stochează întotdeauna selecția explicită; dacă nu selectați nimic, fiecare cerere este respinsă.",
         "dialogTitle": "Editați legătura upstream pentru {{name}}",
         "edit": "Legătură upstream",
         "emptyCatalog": "Nu există upstream-uri disponibile — adăugați mai întâi un furnizor sau un abonament pe pagina \"Upstream-uri\".",
@@ -806,7 +806,7 @@
         "mappingTarget": "ID-ul modelului upstream",
         "mappingTitle": "Editați mapările modelelor pentru {{name}}",
         "orderDown": "Mutare în jos",
-        "orderHint": "Selectați, apoi ordonați cu săgețile — intrările anterioare sunt deservite primele, cele ulterioare sunt rezerve în caz de eșec. Dacă nu selectați nimic, cheia se poate autentifica, dar fiecare cerere este respinsă.",
+        "orderHint": "Selectați, apoi ordonați cu săgețile — intrările anterioare câștigă atunci când mai multe upstream-uri se potrivesc la fel de bine cu o cerere. Dacă nu selectați nimic, cheia se poate autentifica, dar fiecare cerere este respinsă.",
         "orderUp": "Mutare în sus",
         "summaryAll": "Toate upstream-urile selectate",
         "summaryExplicit": "{{count}} upstream(uri)",
@@ -879,6 +879,12 @@
       "description": "Dacă o cheie de acces creată recent începe cu toate upstream-urile selectate sau cu niciunul (o cheie fără niciun upstream selectat respinge cererile).",
       "label": "Selecția implicită de upstream pentru cheile noi",
       "none": "Niciunul selectat"
+    },
+    "upstreamMatchOrder": {
+      "label": "Potrivirea upstream-urilor",
+      "description": "Modul în care o cheie legată la mai multe upstream-uri alege unul pentru fiecare cerere. „Potrivire exactă mai întâi” trimite cererea către upstream-ul a cărui tabel de mapare denumește modelul cel mai specific (rând exact, apoi metacaracter, apoi *); ordinea cheii decide doar la egalitate. „Ordinea upstream-urilor mai întâi” servește din upstream-ul anterior și cedează doar când nu poate deservi modelul.",
+      "exactFirst": "Potrivire exactă mai întâi",
+      "upstreamOrder": "Ordinea upstream-urilor mai întâi"
     }
   },
   "search": {

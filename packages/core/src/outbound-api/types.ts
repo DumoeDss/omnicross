@@ -472,6 +472,8 @@ export type KeyUpstreamBinding =
  * Behavior when a binding cannot serve the requested model or credential.
  * `next` yields to the next matching route (and lets a bound account fall back
  * to its provider pool); `fail` keeps the route strict and errors instead.
+ * A strict binding also holds its list position: no later candidate is ever
+ * picked over it, whatever the `UpstreamMatchOrder`.
  */
 export type GatewayBindingFallback = 'next' | 'fail';
 
@@ -480,6 +482,18 @@ export type GatewayBindingKeyScope = 'all' | 'selected';
 
 /** Whether the downstream model id is forwarded or explicitly remapped. */
 export type GatewayBindingModelMode = 'passthrough' | 'mapped';
+
+/**
+ * UPSTREAM ROUTING MODEL: how a key's ordered upstream list is applied when
+ * several bound upstreams can serve a request
+ * (`OutboundApiServerConfig.upstreamMatchOrder`).
+ *
+ * - `exact-first` — the upstream whose mapping table names the requested model
+ *   most specifically serves it (exact row, then patterned wildcard, then the
+ *   `*` catch-all or passthrough); the list order only breaks ties.
+ * - `upstream-order` — the first upstream in list order that can serve wins.
+ */
+export type UpstreamMatchOrder = 'exact-first' | 'upstream-order';
 
 /**
  * A mapping-pinned thinking level: one of the shared seven levels, OR a
@@ -723,6 +737,15 @@ export interface OutboundApiServerConfig {
    * requests 403 until the operator binds upstreams). Absent ⇒ `'none'`.
    */
   defaultKeyUpstreamBinding?: 'all' | 'none';
+  /**
+   * UPSTREAM ROUTING MODEL: how a key bound to SEVERAL upstreams picks one per
+   * request. `exact-first` is the DEFAULT (absent ⇒ `exact-first`): candidates
+   * are ranked by how specifically their own mapping table names the requested
+   * model, and the key's list order only breaks ties. `upstream-order` walks
+   * the list and takes the first upstream that can serve. Read live per request
+   * by the route resolver (`resolveGatewayBinding`).
+   */
+  upstreamMatchOrder?: UpstreamMatchOrder;
   /**
    * UPSTREAM ROUTING MODEL: set once the one-time legacy→model mapping-table
    * conversion has run (`POST /upstreams/migrate-legacy`); further migrations

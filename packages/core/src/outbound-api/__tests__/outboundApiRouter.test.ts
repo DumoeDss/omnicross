@@ -1507,6 +1507,93 @@ describe('handleOutboundRequest — mapping effort default (model-mapping-effort
   });
 });
 
+describe('handleOutboundRequest — upstream match order', () => {
+  /** Post one chat completion for a key bound to two upstreams and return the
+   *  upstream URL the request was sent to. */
+  async function postChat(
+    upstreamMatchOrder: 'exact-first' | 'upstream-order' | undefined,
+    model: string,
+  ): Promise<string> {
+    const providers: Record<string, Record<string, unknown>> = {
+      first: { id: 'first', name: 'first', apiFormat: 'openai', api_base_url: 'https://first.example/v1', api_key: 'sk-x', models: [], enabled: true },
+      second: { id: 'second', name: 'second', apiFormat: 'openai', api_base_url: 'https://second.example/v1', api_key: 'sk-x', models: [], enabled: true },
+    };
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ id: 'x', object: 'chat.completion', created: 0, model: 'm', choices: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }));
+    vi.stubGlobal('fetch', fetchMock);
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const routeMap = new ProviderProxyRouteMap();
+      const llmConfig = {
+        getProvider: async (id: string) => providers[id] ?? null,
+        resolveTransformerChain: async () => ({ providerTransformers: [], modelTransformers: [] }),
+        getMainTransformer: async () => null,
+      };
+      const deps = {
+        db: makeDb(() => ({ ...enabledRow })),
+        llmConfig,
+        providerProxy: { getRouteMap: () => routeMap },
+        proxyDeps: { llmConfig, apiKeyPool: null },
+      } as unknown as OutboundApiDeps;
+      // The derived binding shape of a key bound to [first, second].
+      const upstream = (index: number, modelMappings: GatewayBinding['modelMappings']): GatewayBinding => ({
+        id: `keyup:${enabledRow.id}:${index}:chat`,
+        name: `upstream ${index + 1}`,
+        enabled: true,
+        keyScope: 'selected',
+        apiKeyIds: [enabledRow.id],
+        endpoint: 'chat',
+        target: { kind: 'provider', providerId: index === 0 ? 'first' : 'second' },
+        priority: index,
+        fallback: 'next',
+        modelMode: 'mapped',
+        modelMappings,
+      });
+      const req = new MockReq({
+        headers: { authorization: 'Bearer any' },
+        url: '/v1/chat/completions',
+        body: JSON.stringify({ model, messages: [{ role: 'user', content: 'hi' }] }),
+      });
+      const res = new MockRes();
+      req.start();
+      await handleOutboundRequest(
+        req as unknown as http.IncomingMessage,
+        res as unknown as http.ServerResponse,
+        deps,
+        {
+          endpoints: [],
+          bindings: [
+            upstream(0, [{ source: '*', target: 'first-default' }]),
+            upstream(1, [{ source: 'exact-model', target: 'second-exact' }, { source: '*', target: 'second-default' }]),
+          ],
+          upstreamMatchOrder,
+        },
+        new OutboundRateLimiter(),
+        new UserMessageSerialQueue(),
+        new OutboundConcurrencyGate(),
+      );
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      return String(fetchMock.mock.calls[0][0]);
+    } finally {
+      vi.unstubAllGlobals();
+      logSpy.mockRestore();
+      errSpy.mockRestore();
+    }
+  }
+
+  it('serves the upstream with the exact row by default, and the earlier one in list order', async () => {
+    expect(await postChat(undefined, 'exact-model')).toContain('https://second.example/v1');
+    expect(await postChat('exact-first', 'exact-model')).toContain('https://second.example/v1');
+    // No exact row names it: both catch-alls tie and the list order decides.
+    expect(await postChat(undefined, 'other-model')).toContain('https://first.example/v1');
+    expect(await postChat('upstream-order', 'exact-model')).toContain('https://first.example/v1');
+  });
+});
+
 // ===========================================================================
 // Images runtime OFF — native passthrough
 // ===========================================================================

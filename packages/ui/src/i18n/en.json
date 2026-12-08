@@ -1158,6 +1158,12 @@
       "none": "None selected",
       "all": "All selected"
     },
+    "upstreamMatchOrder": {
+      "label": "Upstream matching",
+      "description": "How a key bound to several upstreams picks one per request. \"Exact match first\" sends the request to the upstream whose mapping table names the model most specifically (exact row, then wildcard, then *); the key's order only breaks ties. \"Upstream order first\" serves from the earlier upstream and yields only when it cannot serve the model.",
+      "exactFirst": "Exact match first",
+      "upstreamOrder": "Upstream order first"
+    },
     "networkBinding": {
       "label": "Allow LAN access",
       "description": "Bind the server to your network interface instead of loopback only.",
@@ -1203,14 +1209,14 @@
       "upstream": {
         "edit": "Upstream binding",
         "dialogTitle": "Edit upstream binding for {{name}}",
-        "dialogDesc": "Select this key's upstreams and order them (order = priority; earlier entries serve first, later ones are failover candidates). Saving always stores the explicit selection; selecting none rejects every request.",
+        "dialogDesc": "Select this key's upstreams and order them. How the order is applied depends on the upstream matching setting on the gateway overview. Saving always stores the explicit selection; selecting none rejects every request.",
         "summaryAll": "All upstreams selected",
         "summaryExplicit": "{{count}} upstream(s)",
         "summaryNone": "Unbound (requests rejected)",
         "summaryLegacy": "Legacy downstream routes",
         "orderUp": "Move up",
         "orderDown": "Move down",
-        "orderHint": "Select then order with the arrows — earlier entries serve first, later ones are failover candidates. Selecting none leaves the key able to authenticate but every request is rejected.",
+        "orderHint": "Select then order with the arrows — earlier entries win whenever several upstreams match a request equally. Selecting none leaves the key able to authenticate but every request is rejected.",
         "emptyCatalog": "No upstreams available — add a provider or subscription on the Upstreams page first.",
         "mappingEdit": "Model mappings",
         "mappingTitle": "Edit model mappings for {{name}}",

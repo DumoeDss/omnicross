@@ -790,7 +790,7 @@
         "modelRestrictionEmptyAllowlistWarning": "An enabled allowlist with no models denies every request."
       },
       "upstream": {
-        "dialogDesc": "Seleziona gli upstream di questa chiave e ordinali (ordine = priorità; le prime voci servono per prime, le altre sono candidate di fallback). Il salvataggio memorizza sempre la selezione esplicita; se non ne selezioni nessuno, ogni richiesta viene rifiutata.",
+        "dialogDesc": "Seleziona gli upstream di questa chiave e ordinali. Come viene applicato l'ordine dipende dall'impostazione di corrispondenza degli upstream nella panoramica del gateway. Il salvataggio memorizza sempre la selezione esplicita; se non ne selezioni nessuno, ogni richiesta viene rifiutata.",
         "dialogTitle": "Modifica l'associazione upstream di {{name}}",
         "edit": "Associazione upstream",
         "emptyCatalog": "Nessun upstream disponibile — aggiungi prima un provider o un abbonamento nella pagina Upstreams.",
@@ -806,7 +806,7 @@
         "mappingTarget": "Id del modello upstream",
         "mappingTitle": "Modifica le mappature dei modelli di {{name}}",
         "orderDown": "Sposta in basso",
-        "orderHint": "Seleziona e ordina con le frecce — le prime voci servono per prime, le altre sono candidate di fallback. Se non ne selezioni nessuno, la chiave può autenticarsi ma ogni richiesta viene rifiutata.",
+        "orderHint": "Seleziona e ordina con le frecce — le prime voci vincono quando più upstream corrispondono in uguale misura a una richiesta. Se non ne selezioni nessuno, la chiave può autenticarsi ma ogni richiesta viene rifiutata.",
         "orderUp": "Sposta in alto",
         "summaryAll": "Tutti gli upstream selezionati",
         "summaryExplicit": "{{count}} upstream(s)",
@@ -879,6 +879,12 @@
       "description": "Determina se una chiave di accesso appena creata parte con tutti gli upstream selezionati o con nessuno (una chiave senza upstream selezionato rifiuta le richieste).",
       "label": "Selezione upstream predefinita per le nuove chiavi",
       "none": "Nessuno selezionato"
+    },
+    "upstreamMatchOrder": {
+      "label": "Corrispondenza degli upstream",
+      "description": "In che modo una chiave collegata a più upstream ne sceglie uno per ogni richiesta. \"Corrispondenza esatta prima\" invia la richiesta all'upstream la cui tabella di mappatura indica il modello in modo più specifico (riga esatta, poi carattere jolly, poi *); l'ordine della chiave decide solo i parimerito. \"Ordine degli upstream prima\" serve con l'upstream precedente e cede solo quando non può servire il modello.",
+      "exactFirst": "Corrispondenza esatta prima",
+      "upstreamOrder": "Ordine degli upstream prima"
     }
   },
   "search": {

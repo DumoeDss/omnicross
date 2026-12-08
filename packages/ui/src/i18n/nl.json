@@ -790,7 +790,7 @@
         "modelRestrictionEmptyAllowlistWarning": "An enabled allowlist with no models denies every request."
       },
       "upstream": {
-        "dialogDesc": "Selecteer de upstreams van deze sleutel en bepaal de volgorde (volgorde = prioriteit; eerdere items worden eerst gebruikt, latere dienen als terugvaloptie). Bij opslaan wordt altijd de expliciete selectie opgeslagen; zonder selectie wordt elk verzoek geweigerd.",
+        "dialogDesc": "Selecteer de upstreams van deze sleutel en bepaal de volgorde. Hoe de volgorde wordt toegepast, hangt af van de instelling voor upstream-matching in het gatewayoverzicht. Bij opslaan wordt altijd de expliciete selectie opgeslagen; zonder selectie wordt elk verzoek geweigerd.",
         "dialogTitle": "Upstream-koppeling van {{name}} bewerken",
         "edit": "Upstream-koppeling",
         "emptyCatalog": "Geen upstreams beschikbaar — voeg eerst een provider of abonnement toe op de pagina Upstreams.",
@@ -806,7 +806,7 @@
         "mappingTarget": "Model-id van de upstream",
         "mappingTitle": "Modeltoewijzingen van {{name}} bewerken",
         "orderDown": "Omlaag verplaatsen",
-        "orderHint": "Selecteer en rangschik met de pijlen — eerdere items worden eerst gebruikt, latere dienen als terugvaloptie. Zonder selectie kan de sleutel zich nog steeds authenticeren, maar elk verzoek wordt geweigerd.",
+        "orderHint": "Selecteer en rangschik met de pijlen — eerdere items winnen wanneer meerdere upstreams een verzoek even goed treffen. Zonder selectie kan de sleutel zich nog steeds authenticeren, maar elk verzoek wordt geweigerd.",
         "orderUp": "Omhoog verplaatsen",
         "summaryAll": "Alle upstreams geselecteerd",
         "summaryExplicit": "{{count}} upstreams",
@@ -879,6 +879,12 @@
       "description": "Of een nieuw aangemaakte toegangssleutel met alle upstreams geselecteerd start of met geen enkele (een sleutel zonder geselecteerde upstream wijst verzoeken af).",
       "label": "Standaardselectie van upstreams voor nieuwe sleutels",
       "none": "Niets geselecteerd"
+    },
+    "upstreamMatchOrder": {
+      "label": "Upstream-matching",
+      "description": "Hoe een sleutel die aan meerdere upstreams is gekoppeld er per verzoek één kiest. \"Exacte overeenkomst eerst\" stuurt het verzoek naar de upstream waarvan de mappingtabel het model het meest specifiek noemt (exacte regel, dan jokerteken, dan *); de volgorde van de sleutel beslist alleen bij gelijkspel. \"Upstream-volgorde eerst\" bedient vanuit de eerdere upstream en wijkt alleen als die het model niet kan bedienen.",
+      "exactFirst": "Exacte overeenkomst eerst",
+      "upstreamOrder": "Upstream-volgorde eerst"
     }
   },
   "search": {

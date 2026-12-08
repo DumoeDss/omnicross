@@ -17,7 +17,7 @@
 | # | 问题 | 回答者 | 位置 |
 | --- | --- | --- | --- |
 | 1 | 你是谁、能不能进 | 密钥鉴权 | 网关：命名密钥；会话代理：路由令牌 |
-| 2 | 这次用哪个上游 | 密钥的有序上游集合（顺序=优先级，can-serve 失败让位下一位） | 密钥行 `upstreamBinding` |
+| 2 | 这次用哪个上游 | 密钥的有序上游集合；`server.upstreamMatchOrder` 决定怎么选：`exact-first`（默认）按各上游映射表对该模型的匹配级别取最具体者、同级才看顺序；`upstream-order` 顺序=优先级，can-serve 失败让位下一位 | 密钥行 `upstreamBinding` + 网关设置 `upstreamMatchOrder` |
 | 3 | 模型名怎么翻译 | 该上游的映射表（+ 该上游类型的内在规则） | `server.upstreamModelMappings[<上游键>]` |
 | 4 | 协议怎么变 | 自动：入口端点 × 目标 wire | `formatVariants` / transformer 链 |
 
@@ -42,7 +42,7 @@ flowchart TD
     subgraph Resolve["解析层（共享）"]
         KB["密钥有序上游集合"]
         CB["candidateGatewayBindings<br/>按 priority 排序 + 路由 pin"]
-        CS["can-serve<br/>上游服务这个模型吗？"]
+        CS["选上游<br/>exact-first：按映射表匹配级别<br/>upstream-order：按顺序<br/>（can-serve）"]
         MM["模型映射表<br/>exact / identity / *"]
     end
 
@@ -105,7 +105,7 @@ flowchart LR
 ### 2.3 第 4–5 阶段：解析与派发
 
 1. 读请求体判**角色**（用户消息 / 后台任务；后台角色走 Gemini 角色键或 haiku 档）。
-2. `resolveRoute` 用 `candidateGatewayBindings`（密钥可见、端点匹配、按 priority 排序、`x-omnicross-binding-id` 可锁单条路由）逐条尝试 **can-serve**，失败且 `fallback:'next'` 则让位下一位；全部失败时若有 legacy 直连上游则走直连中继。
+2. `resolveGatewayBinding` 在 `candidateGatewayBindings`（密钥可见、端点匹配、按 priority 排序、`x-omnicross-binding-id` 可锁单条路由）里选一条：`server.upstreamMatchOrder` 为 `exact-first`（默认）时，按各候选映射表对该模型的**匹配级别**（精确行 > 含固定字符的通配行 > `*` / 透传）取最具体者、同级按顺序；为 `upstream-order` 时按顺序取第一个 **can-serve** 的，失败且 `fallback:'next'` 则让位下一位。选中的路由再交给 `resolveRoute`；全部服务不了时若有 legacy 直连上游则走直连中继。
 3. 命中的路由给出**上游模型名**（见 §4）与目标类型，然后合成路由令牌、转发进共享 `routeRequest`。
 
 ---
@@ -141,6 +141,7 @@ flowchart LR
 - **identity 行**：上游"声明"的模型（BYO = 启用的 `modelConfigs` ∪ `models` 减去被禁用的；订阅 = 目录）会自动派生 `模型 → 同名` 行——**声明过的模型 verbatim 直发**，只有未声明的名字落到 `*` 行。这解释了"我配了 `* → X` 为什么没生效"：目标模型在声明集合内，identity 行赢了。
 - **禁用模型**：UI 关闭模型写的是 `modelConfigs[].enabled=false`；派生的声明集合**会排除它**（`declaredUpstreamModels`），于是请求回落到 `*` 行。
 - 显式空表 `[]` = 透传（不派生 identity 行）；`upstreamModelMappingForce` 可按上游强制只用存储行。
+- **跨上游**：一把密钥绑了多个上游时，先按 `server.upstreamMatchOrder` 选上游（§2.3），再做本表的行匹配；`exact-first`（默认）下，有精确行 / identity 行的上游会越过前面只有 `*` 的上游。
 
 ### ② 角色/家族投影
 
@@ -345,3 +346,4 @@ flowchart LR
 | 配额充足却 429 | 上游**细分窗口**（如 opencodego 的 monthly）——账号页额度条；`audit` 响应体的错误码 |
 | 客户端看不到想要的模型名 | `modelNaming.realNames` 开关；`/v1/models`/Codex 目录只列按名可路由的 id |
 | 请求打到哪条路由 | 审计的 `provider`/`model`/`sessionKey` + `x-omnicross-binding-id` pin 复现 |
+| 绑了多个上游，请求却没走有该模型精确行的那个 | `server.upstreamMatchOrder` 是否为 `upstream-order`；`exact-first` 下只有 `*` 的上游之间仍按列表顺序——给目标上游补精确行，或把它的映射设为自动（声明的模型原样直发） |

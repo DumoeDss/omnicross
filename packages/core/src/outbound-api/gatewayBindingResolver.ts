@@ -10,6 +10,7 @@ import type {
   ModelRef,
   OutboundEndpoint,
   RequestRole,
+  UpstreamMatchOrder,
 } from './types';
 
 /**
@@ -34,6 +35,11 @@ export interface ResolveGatewayBindingInput {
    * routing but never widen it.
    */
   pinnedBindingId?: string;
+  /**
+   * How the key's candidate list is resolved. Absent ⇒ `exact-first`, the
+   * configured default (`OutboundApiServerConfig.upstreamMatchOrder`).
+   */
+  matchOrder?: UpstreamMatchOrder;
 }
 
 const MESSAGE_FALLBACK_KINDS = ['sonnet', 'opus', 'haiku', 'fable'] as const;
@@ -57,6 +63,52 @@ function wildcardMatches(pattern: string, value: string): boolean {
 }
 
 /**
+ * How specifically a binding names the requested model — the lower, the more
+ * specific. `undefined` means the binding cannot serve the model at all.
+ *
+ *  0 — an exact mapping row (or a legacy chat route listing the id)
+ *  1 — a patterned wildcard row (`claude-sonnet-*`), a legacy model-kind match
+ *  2 — the `*` catch-all, passthrough, a role/default model
+ */
+type MatchTier = 0 | 1 | 2;
+
+/** A mapping row plus the tier it won at. */
+interface FoundGatewayModelMapping {
+  row: GatewayModelMapping;
+  tier: MatchTier;
+}
+
+/**
+ * Resolve exact names, then patterned wildcards, then a catch-all wildcard.
+ * An exact row with a blank target falls through to the wildcards; a patterned
+ * row with a blank target resolves to nothing (the catch-all is not reached).
+ */
+function findGatewayModelMapping(
+  mappings: readonly GatewayModelMapping[] | undefined,
+  requestedModel: string | undefined,
+): FoundGatewayModelMapping | undefined {
+  if (!nonBlank(requestedModel)) return undefined;
+  const wanted = requestedModel.trim();
+  const exact = (mappings ?? []).find(
+    (mapping) => nonBlank(mapping.source) && !mapping.source.includes('*') && mapping.source.trim().toLocaleLowerCase() === wanted.toLocaleLowerCase(),
+  );
+  if (exact && nonBlank(exact.target)) return { row: exact, tier: 0 };
+  const patternedWildcard = (mappings ?? []).find(
+    (mapping) => nonBlank(mapping.source) &&
+      mapping.source.includes('*') &&
+      mapping.source.trim().replace(/\*/gu, '') !== '' &&
+      wildcardMatches(mapping.source.trim(), wanted),
+  );
+  if (patternedWildcard) {
+    return nonBlank(patternedWildcard.target) ? { row: patternedWildcard, tier: 1 } : undefined;
+  }
+  const catchAll = (mappings ?? []).find(
+    (mapping) => nonBlank(mapping.source) && /^\*+$/u.test(mapping.source.trim()),
+  );
+  return catchAll && nonBlank(catchAll.target) ? { row: catchAll, tier: 2 } : undefined;
+}
+
+/**
  * The winning mapping row for a requested model: its `target` (trimmed) and the
  * OPTIONAL `effort` default the route should inject when the client expressed
  * no reasoning intent of its own.
@@ -66,36 +118,12 @@ export interface ResolvedGatewayModelMapping {
   effort?: GatewayModelMapping['effort'];
 }
 
-/** Resolve exact names, then patterned wildcards, then a catch-all wildcard. */
 export function resolveGatewayModelMappingRow(
   mappings: readonly GatewayModelMapping[] | undefined,
   requestedModel: string | undefined,
 ): ResolvedGatewayModelMapping | undefined {
-  if (!nonBlank(requestedModel)) return undefined;
-  const wanted = requestedModel.trim();
-  const exact = (mappings ?? []).find(
-    (mapping) => nonBlank(mapping.source) && !mapping.source.includes('*') && mapping.source.trim().toLocaleLowerCase() === wanted.toLocaleLowerCase(),
-  );
-  if (exact && nonBlank(exact.target)) {
-    return { target: exact.target.trim(), effort: exact.effort };
-  }
-  const patternedWildcard = (mappings ?? []).find(
-    (mapping) => nonBlank(mapping.source) &&
-      mapping.source.includes('*') &&
-      mapping.source.trim().replace(/\*/gu, '') !== '' &&
-      wildcardMatches(mapping.source.trim(), wanted),
-  );
-  if (patternedWildcard) {
-    return nonBlank(patternedWildcard.target)
-      ? { target: patternedWildcard.target.trim(), effort: patternedWildcard.effort }
-      : undefined;
-  }
-  const catchAll = (mappings ?? []).find(
-    (mapping) => nonBlank(mapping.source) && /^\*+$/u.test(mapping.source.trim()),
-  );
-  return catchAll && nonBlank(catchAll.target)
-    ? { target: catchAll.target.trim(), effort: catchAll.effort }
-    : undefined;
+  const found = findGatewayModelMapping(mappings, requestedModel);
+  return found ? { target: found.row.target.trim(), effort: found.row.effort } : undefined;
 }
 
 /** Resolve the winning mapping's target; declaration order breaks ties within a tier. */
@@ -106,41 +134,55 @@ export function resolveGatewayModelMapping(
   return resolveGatewayModelMappingRow(mappings, requestedModel)?.target;
 }
 
-function routeCanServe(
+/**
+ * The `MatchTier` at which a binding can serve the requested model, or
+ * `undefined` when it cannot — the single can-serve predicate.
+ */
+function routeMatchTier(
   binding: GatewayBinding,
   requestedModel: string | undefined,
   role: RequestRole | undefined,
-): boolean {
-  if (binding.modelMode === 'passthrough') return nonBlank(requestedModel);
+): MatchTier | undefined {
+  if (binding.modelMode === 'passthrough') return nonBlank(requestedModel) ? 2 : undefined;
   if (binding.modelMappings?.length) {
-    return nonBlank(resolveGatewayModelMapping(binding.modelMappings, requestedModel));
+    return findGatewayModelMapping(binding.modelMappings, requestedModel)?.tier;
   }
   if (isKindMappedEndpoint(binding.endpoint)) {
     const map = binding.modelMap ?? {};
     const kind = detectModelKind(binding.endpoint, requestedModel);
-    if (kind && nonBlank(map[kind])) return true;
+    // `codex` is the responses endpoint's else-branch kind — every non-blank
+    // id resolves to it — so it names the model no more than a catch-all does.
+    if (kind && nonBlank(map[kind])) return kind === 'codex' ? 2 : 1;
     if (binding.endpoint === 'messages') {
-      return MESSAGE_FALLBACK_KINDS.some((candidate) => nonBlank(map[candidate]));
+      return MESSAGE_FALLBACK_KINDS.some((candidate) => nonBlank(map[candidate])) ? 2 : undefined;
     }
-    return nonBlank(map.codex);
+    return nonBlank(map.codex) ? 2 : undefined;
   }
 
   if (binding.endpoint === 'chat' && binding.dispatchMode === 'prefix') {
-    return resolvePrefixTarget(binding.prefixTargets, requestedModel) !== null;
+    return resolvePrefixTarget(binding.prefixTargets, requestedModel) !== null ? 1 : undefined;
   }
   if (binding.endpoint === 'chat') {
-    if (!requestedModel) return false;
+    if (!requestedModel) return undefined;
     const wanted = requestedModel.trim().toLowerCase();
     const replacement = resolveModelRedirect(wanted);
     return (binding.models ?? []).some((ref) => {
       const candidate = modelIdOf(ref)?.toLowerCase();
       return candidate === wanted || candidate === replacement;
-    });
+    }) ? 0 : undefined;
   }
 
   return role === 'background'
-    ? nonBlank(binding.backgroundModel)
-    : nonBlank(binding.defaultModel);
+    ? (nonBlank(binding.backgroundModel) ? 2 : undefined)
+    : (nonBlank(binding.defaultModel) ? 2 : undefined);
+}
+
+function routeCanServe(
+  binding: GatewayBinding,
+  requestedModel: string | undefined,
+  role: RequestRole | undefined,
+): boolean {
+  return routeMatchTier(binding, requestedModel, role) !== undefined;
 }
 
 function modelIdOf(ref: string | undefined): string | undefined {
@@ -257,9 +299,11 @@ export function gatewayBindingToEndpointConfig(
 }
 
 /**
- * The enabled routes one verified key may enter on one endpoint, in resolution
+ * The enabled routes one verified key may enter on one endpoint, in list
  * order. Exact key-scoped routes outrank unscoped ones (and suppress them
  * entirely); within a tier the lower priority value wins, id breaking ties.
+ * `upstream-order` resolves the list as is; `exact-first` re-ranks it by match
+ * specificity (see `resolveGatewayBinding`).
  *
  * `pinnedBindingId` (the `x-omnicross-binding-id` client header) narrows the
  * result to that ONE binding when it is among the key's candidates — a pin to
@@ -312,9 +356,17 @@ export function candidateBackgroundModelIds(
 }
 
 /**
- * Resolve the resource route for one verified client key. A route with
- * `fallback: next` that has no model for this request yields to the next
- * candidate, while `fail` remains selected immediately.
+ * Resolve the resource route for one verified client key.
+ *
+ * `upstream-order`: a route with `fallback: next` that has no model for this
+ * request yields to the next candidate, while `fail` remains selected
+ * immediately — the first candidate that can serve wins.
+ *
+ * `exact-first`: candidates are ranked by `MatchTier` — the upstream whose own
+ * mapping table names the requested model most specifically serves it — and the
+ * list order only breaks ties. A strict (`fail`) route holds its list position
+ * either way: nothing after it is considered, and it is still selected whenever
+ * nothing before it can serve the model.
  *
  * When no candidate can serve, the FIRST candidate is still selected so route
  * resolution produces its specific, actionable error (e.g. 404 for a model
@@ -328,11 +380,25 @@ export function resolveGatewayBinding(input: ResolveGatewayBindingInput): Gatewa
     input.endpoint,
     input.pinnedBindingId,
   );
-  const binding = candidates.find(
-    (candidate) =>
-      candidate.fallback === 'fail' ||
-      routeCanServe(candidate, input.requestedModel, input.role),
-  ) ?? candidates[0];
+  const canServe = (candidate: GatewayBinding): boolean =>
+    routeCanServe(candidate, input.requestedModel, input.role);
+  let selected: GatewayBinding | undefined;
+  if (input.matchOrder === 'upstream-order') {
+    selected = candidates.find((candidate) => candidate.fallback === 'fail' || canServe(candidate));
+  } else {
+    const firstStrict = candidates.findIndex((candidate) => candidate.fallback === 'fail');
+    const pool = firstStrict === -1 ? candidates : candidates.slice(0, firstStrict + 1);
+    let bestTier: MatchTier | undefined;
+    for (const candidate of pool) {
+      // A strict route ends the scan even when it cannot serve, as in list order.
+      const tier = routeMatchTier(candidate, input.requestedModel, input.role)
+        ?? (candidate.fallback === 'fail' ? 2 : undefined);
+      if (tier === undefined || (bestTier !== undefined && tier >= bestTier)) continue;
+      selected = candidate;
+      bestTier = tier;
+    }
+  }
+  const binding = selected ?? candidates[0];
   if (!binding) return { source: 'none' };
   return {
     source: 'binding',
