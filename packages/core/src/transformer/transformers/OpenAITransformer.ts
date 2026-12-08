@@ -35,6 +35,11 @@
  *    echoed back on the next tool-result turn; dropping it yields a 400
  *    ("reasoning_content must be passed back") on multi-round tool calls. The
  *    Anthropic `signature` has no chat-wire representation and is dropped.
+ *  - media inside a `tool` message — RELOCATED, not dropped. A chat tool result
+ *    carries text only, so image parts (Claude Code's Read on an image: an
+ *    `image` block inside `tool_result`) ride the user turn that follows the
+ *    tool run. A model known to take no image input gets a text placeholder
+ *    instead, recorded on the drop audit channel.
  *
  * ## Response (OpenAI chat wire → Unified)
  *
@@ -57,7 +62,11 @@ import type {
   UnifiedChatRequest,
   UnifiedMessage,
 } from '../types';
-import { extractReasoningIntent, resolveReasoningPlan } from '../reasoning-effort';
+import {
+  extractReasoningIntent,
+  resolveReasoningPlan,
+  resolveTargetModelCapabilities,
+} from '../reasoning-effort';
 import { recordDroppedField } from '../transformWarnings';
 import {
   downgradeJsonSchemaBody,
@@ -136,6 +145,25 @@ function chatExtraContent(value: unknown): Record<string, unknown> | undefined {
     else delete extra.google;
   }
   return Object.keys(extra).length ? extra : undefined;
+}
+
+/** Tool-result media notes — see the module doc's `tool` message bullet. */
+const TOOL_RESULT_IMAGE_OMITTED = '[image omitted: the target model does not support image input]';
+const TOOL_RESULT_IMAGE_MOVED = '[image output: attached in the following user message]';
+
+/**
+ * Move a tool result's media onto `target` — the user turn that follows the
+ * tool run — labelled with the call it answers.
+ */
+function hoistToolMedia(
+  target: Array<Record<string, unknown>>,
+  toolCallId: string | undefined,
+  media: MessageContent[],
+): void {
+  target.push(
+    { type: 'text', text: `Image returned by tool call ${toolCallId}:` },
+    ...(normalizeContent(media) as Array<Record<string, unknown>>),
+  );
 }
 
 export class OpenAITransformer implements Transformer {
@@ -260,7 +288,14 @@ export class OpenAITransformer implements Transformer {
     }
 
     if (Array.isArray(request.messages)) {
-      out.messages = request.messages.map((message) => {
+      const noImageInput = resolveTargetModelCapabilities(request.model, provider).vision === false;
+      const messages: Array<Record<string, unknown>> = [];
+      // Media hoisted out of the tool run being encoded; delivered by the first
+      // non-tool message that follows it, so the chat rule that tool answers
+      // come straight after their `tool_calls` turn still holds.
+      let hoisted: Array<Record<string, unknown>> | undefined;
+
+      for (const message of request.messages) {
         const src = message as unknown as Record<string, unknown>;
         const encoded: Record<string, unknown> = {};
         for (const key of Object.keys(src)) {
@@ -271,13 +306,41 @@ export class OpenAITransformer implements Transformer {
           encoded.content = normalizeContent(message.content);
         }
         if (message.role === 'tool') {
-          if (Array.isArray(message.content) && message.content.some((part) => part.type !== 'text')) {
-            throw new Error('OpenAI Chat tool results cannot contain images or other non-text content');
-          }
           const text = Array.isArray(message.content)
-            ? message.content.map((part) => part.type === 'text' ? part.text : '').join('\n')
+            ? message.content.flatMap((part) => part.type === 'text' ? [part.text] : []).join('\n')
             : message.content;
           encoded.content = message.is_error ? `Tool execution failed.\n${text ?? ''}` : text;
+          const media = Array.isArray(message.content)
+            ? message.content.filter((part) => part.type !== 'text')
+            : [];
+          if (media.length) {
+            if (noImageInput) {
+              recordDroppedField(request, 'messages[tool].content', 'openai-chat');
+              encoded.content = text
+                ? `${encoded.content}\n${TOOL_RESULT_IMAGE_OMITTED}`
+                : `${message.is_error ? 'Tool execution failed.\n' : ''}${TOOL_RESULT_IMAGE_OMITTED}`;
+            } else {
+              hoistToolMedia(hoisted ??= [], message.tool_call_id, media);
+              // Keep the tool answer non-empty: its text is all it may carry.
+              if (!text) {
+                encoded.content = `${message.is_error ? 'Tool execution failed.\n' : ''}${TOOL_RESULT_IMAGE_MOVED}`;
+              }
+            }
+          }
+          messages.push(encoded);
+          continue;
+        }
+        if (hoisted) {
+          // The user turn that owned the tool results carries them on the
+          // Anthropic wire too — merge back into it when it is next in line.
+          const own = Array.isArray(encoded.content)
+            ? encoded.content
+            : typeof encoded.content === 'string' && encoded.content
+              ? [{ type: 'text', text: encoded.content }]
+              : [];
+          if (message.role === 'user') encoded.content = [...hoisted, ...own];
+          else messages.push({ role: 'user', content: hoisted });
+          hoisted = undefined;
         }
         if (encoded.extra_content !== undefined) {
           const extra = chatExtraContent(encoded.extra_content);
@@ -300,8 +363,10 @@ export class OpenAITransformer implements Transformer {
         if (context.responsesSourceFormat !== 'openai-response' && encoded.reasoning_content === undefined && typeof thinkingContent === 'string' && thinkingContent.length > 0) {
           encoded.reasoning_content = thinkingContent;
         }
-        return encoded;
-      });
+        messages.push(encoded);
+      }
+      if (hoisted) messages.push({ role: 'user', content: hoisted });
+      out.messages = messages;
     }
 
     // Encode negotiated reasoning using the target's actual Chat wire control.

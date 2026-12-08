@@ -14,6 +14,19 @@
  *    the caller answers an explicit 400 with the stable code in the message.
  *  - `search_result` / `container_upload` blocks: no cross-wire
  *    representation → {@link UnsupportedContentBlockError} → explicit 400.
+ *  - Both rules apply INSIDE a `tool_result` as well as at message level:
+ *    Read hands back a PDF as a `document` nested in the result, and the
+ *    decoder rejects that block wherever it sits.
+ *  - `tool_addition` / `tool_removal` blocks in a `system` turn inside
+ *    `messages` — Claude Code's mid-conversation tool changes
+ *    (`mid-conversation-tool-changes-2026-07-01`), against a `tools` list that
+ *    only partially names them. No other wire has the concept, so they are
+ *    FOLDED INTO `tools`: a translated request declares the set the
+ *    conversation ends on, nothing deferred, and each block becomes a text
+ *    note ({@link ConversationToolSet}).
+ *  - System prompts (the top-level `system`, and `system` turns inside
+ *    `messages`) otherwise carry text on every wire → any other block type is
+ *    an explicit 400 naming it.
  *
  * The same-format path NEVER runs this (byte-verbatim moat); documents there
  * relay untouched. In-place mutation is safe: the verbatim `rawBody` is a
@@ -60,29 +73,138 @@ export async function prepareAnthropicTranslateBody(
   body: Record<string, unknown>,
   pdfBudgetMs?: number,
 ): Promise<Record<string, unknown>> {
+  const system = body['system'];
+  if (Array.isArray(system)) assertTextOnlyBlocks(system);
+
   const messages = body['messages'];
   if (!Array.isArray(messages)) return body;
 
+  const toolSet = new ConversationToolSet(body['tools']);
+  const kept: unknown[] = [];
   for (const message of messages) {
-    if (!message || typeof message !== 'object') continue;
-    const content = (message as Record<string, unknown>)['content'];
-    if (!Array.isArray(content)) continue;
-
-    for (let i = 0; i < content.length; i += 1) {
-      const block = content[i];
-      if (!block || typeof block !== 'object') continue;
-      const typed = block as Record<string, unknown>;
-
-      if (typed['type'] === 'document') {
-        content[i] = await prepareDocumentBlock(typed, pdfBudgetMs);
-        continue;
-      }
-      if (typed['type'] === 'search_result' || typed['type'] === 'container_upload') {
-        throw new UnsupportedContentBlockError(String(typed['type']));
+    if (!isRecord(message)) {
+      kept.push(message);
+    } else if (!Array.isArray(message.content)) {
+      kept.push(message);
+    } else if (message.role !== 'system') {
+      await prepareContentBlocks(message.content, pdfBudgetMs);
+      kept.push(message);
+    } else {
+      const folded = foldToolChanges(message.content, toolSet);
+      assertTextOnlyBlocks(folded);
+      await prepareContentBlocks(folded, pdfBudgetMs);
+      // A turn that only named tools this request never declared says nothing now.
+      if (folded.length > 0) {
+        message.content = folded;
+        kept.push(message);
       }
     }
   }
+  if (kept.length !== messages.length) body['messages'] = kept;
+  if (toolSet.changed) body['tools'] = toolSet.definitions();
   return body;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** A system prompt is text on every wire: any other block is an explicit 400. */
+function assertTextOnlyBlocks(blocks: unknown[]): void {
+  for (const block of blocks) {
+    if (!isRecord(block)) continue;
+    if (block.type !== 'text') throw new UnsupportedContentBlockError(String(block.type ?? 'untyped'));
+  }
+}
+
+/**
+ * The tool set a conversation ENDS on. `tool_addition` either carries its own
+ * definition (by value) or names one the request's `tools` already declared
+ * (by reference); a removed tool stays `known` so a later addition by
+ * reference can bring it back.
+ */
+class ConversationToolSet {
+  /** Definitions in declaration order, by name — including tools since removed. */
+  private readonly known = new Map<string, Record<string, unknown>>();
+  private readonly present = new Set<string>();
+  changed = false;
+
+  constructor(tools: unknown) {
+    for (const tool of Array.isArray(tools) ? tools : []) {
+      if (isRecord(tool) && typeof tool.name === 'string' && tool.name) {
+        this.known.set(tool.name, tool);
+        this.present.add(tool.name);
+      }
+    }
+  }
+
+  /** Returns the tool's name, or undefined for a reference nothing declared. */
+  add(tool: Record<string, unknown> | undefined): string | undefined {
+    const inline = tool?.definition;
+    const definition = isRecord(inline) ? inline : undefined;
+    const name = definition?.name ?? tool?.name;
+    if (typeof name !== 'string' || !name) return undefined;
+    if (!definition && !this.known.has(name)) return undefined;
+    if (definition) this.known.set(name, definition);
+    this.present.add(name);
+    this.changed = true;
+    return name;
+  }
+
+  /** Returns the tool's name, or undefined when it was not declared at all. */
+  remove(tool: Record<string, unknown> | undefined): string | undefined {
+    const name = tool?.name;
+    if (typeof name !== 'string' || !name || !this.present.delete(name)) return undefined;
+    this.changed = true;
+    return name;
+  }
+
+  definitions(): Array<Record<string, unknown>> {
+    return [...this.known]
+      .filter(([name]) => this.present.has(name))
+      .map(([, definition]) => definition);
+  }
+}
+
+/**
+ * Replace a `system` turn's tool-change blocks with text notes, folding them
+ * into `toolSet`. A change naming a tool this request never declared cannot be
+ * served on a translated wire, and a note would only invite a call to it —
+ * dropped.
+ */
+function foldToolChanges(blocks: unknown[], toolSet: ConversationToolSet): unknown[] {
+  return blocks.flatMap((block) => {
+    if (!isRecord(block)) return [block];
+    const tool = isRecord(block.tool) ? block.tool : undefined;
+    if (block.type === 'tool_addition') {
+      const name = toolSet.add(tool);
+      return name ? [{ type: 'text', text: `[Tool added: ${name}]` }] : [];
+    }
+    if (block.type === 'tool_removal') {
+      const name = toolSet.remove(tool);
+      return name ? [{ type: 'text', text: `[Tool removed: ${name}]` }] : [];
+    }
+    return [block];
+  });
+}
+
+/** Prepare one block array in place: a message's blocks, or a `tool_result`'s. */
+async function prepareContentBlocks(
+  blocks: unknown[],
+  pdfBudgetMs: number | undefined,
+): Promise<void> {
+  for (let i = 0; i < blocks.length; i += 1) {
+    const block = blocks[i];
+    if (!isRecord(block)) continue;
+
+    if (block.type === 'tool_result' && Array.isArray(block.content)) {
+      await prepareContentBlocks(block.content, pdfBudgetMs);
+    } else if (block.type === 'document') {
+      blocks[i] = await prepareDocumentBlock(block, pdfBudgetMs);
+    } else if (block.type === 'search_result' || block.type === 'container_upload') {
+      throw new UnsupportedContentBlockError(String(block.type));
+    }
+  }
 }
 
 async function prepareDocumentBlock(
