@@ -215,6 +215,104 @@ describe('prepareAnthropicTranslateBody', () => {
     });
   });
 
+  describe('tool search', () => {
+    const tool = (name: string): Record<string, unknown> => ({
+      name,
+      description: `${name} tool`,
+      input_schema: { type: 'object', properties: {} },
+    });
+    const hi = [{ role: 'user', content: 'hi' }];
+    const serverSearch = { type: 'tool_search_tool_regex_20251119', name: 'tool_search_tool_regex' };
+
+    it('turns the references a ToolSearch result carries into text notes', async () => {
+      const tools = [{ ...tool('mcp__github__search'), defer_loading: true }, tool('ToolSearch')];
+      const body = {
+        tools,
+        messages: [{
+          role: 'user',
+          content: [{
+            type: 'tool_result',
+            tool_use_id: 'toolu_search',
+            content: [
+              { type: 'text', text: 'loaded 2 tools' },
+              { type: 'tool_reference', tool_name: 'mcp__github__search' },
+              { type: 'tool_reference', tool_name: 'mcp__github__issues' },
+            ],
+          }],
+        }],
+      };
+
+      await prepareAnthropicTranslateBody(body);
+
+      expect(body.messages[0]!.content).toEqual([{
+        type: 'tool_result',
+        tool_use_id: 'toolu_search',
+        content: [
+          { type: 'text', text: 'loaded 2 tools' },
+          { type: 'text', text: '[Tool loaded: mcp__github__search]' },
+          { type: 'text', text: '[Tool loaded: mcp__github__issues]' },
+        ],
+      }]);
+      // Nothing deferred means nothing to rewrite in the tool list itself.
+      expect(body.tools).toBe(tools);
+    });
+
+    it('drops the server-side search tool, and only a tool_choice forcing it', async () => {
+      const forcedByName = await prepareAnthropicTranslateBody({
+        tools: [tool('Read'), serverSearch],
+        tool_choice: { type: 'tool', name: 'tool_search_tool_regex' },
+        messages: hi,
+      });
+      expect(forcedByName.tools).toEqual([tool('Read')]);
+      expect(forcedByName).not.toHaveProperty('tool_choice');
+
+      const forcedByType = await prepareAnthropicTranslateBody({
+        tools: [tool('Read'), serverSearch],
+        tool_choice: { type: 'tool_search_tool_bm25_20251119' },
+        messages: hi,
+      });
+      expect(forcedByType).not.toHaveProperty('tool_choice');
+
+      const forcedElsewhere = await prepareAnthropicTranslateBody({
+        tools: [tool('Read'), serverSearch],
+        tool_choice: { type: 'tool', name: 'Read' },
+        messages: hi,
+      });
+      expect(forcedElsewhere.tool_choice).toEqual({ type: 'tool', name: 'Read' });
+    });
+
+    it('keeps only the outcome of a server-side search replayed in assistant history', async () => {
+      const webSearch = [
+        { type: 'server_tool_use', id: 'srvtoolu_2', name: 'web_search', input: { query: 'x' } },
+        { type: 'web_search_tool_result', tool_use_id: 'srvtoolu_2', content: [] },
+      ];
+      const body = {
+        messages: [{
+          role: 'assistant',
+          content: [
+            { type: 'thinking', thinking: '', signature: 'sig' },
+            { type: 'server_tool_use', id: 'srvtoolu_1', name: 'tool_search_tool_regex', input: { pattern: 'github' } },
+            {
+              type: 'tool_search_tool_result',
+              tool_use_id: 'srvtoolu_1',
+              content: [{ type: 'tool_reference', tool_name: 'mcp__github__search' }],
+            },
+            ...webSearch,
+          ],
+        }],
+      };
+
+      await prepareAnthropicTranslateBody(body);
+
+      // The search itself never ran on this wire; web search has its own path.
+      expect(body.messages[0]!.content).toEqual([
+        { type: 'thinking', thinking: '', signature: 'sig' },
+        { type: 'text', text: '[Tool search loaded: mcp__github__search]' },
+        ...webSearch,
+      ]);
+    });
+  });
+
   it('leaves text-only system prompts and bodies without block arrays untouched', async () => {
     const body = {
       system: 'plain string prompt',

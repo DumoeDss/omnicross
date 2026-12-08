@@ -12,7 +12,9 @@
  *
  * The same pre-pass folds Claude Code's mid-conversation tool changes — a
  * `system` turn inside `messages` carrying `tool_addition` / `tool_removal`
- * blocks — into the tool list the conversation ends on.
+ * blocks — into the tool list the conversation ends on, and carries a
+ * `ToolSearch` round trip (`tool_reference` blocks) with every tool declared
+ * up front.
  *
  * Driven at the chain level (no sockets): Anthropic body → pre-pass →
  * endpoint decoder → OpenAI-chat encoder, with the fetch seam capturing the
@@ -56,6 +58,11 @@ const image = {
   source: { type: 'base64', media_type: 'image/png', data: 'QUJD' },
 };
 const imageUrl = { type: 'image_url', image_url: { url: 'data:image/png;base64,QUJD' }, media_type: 'image/png' };
+const tool = (name: string): Record<string, unknown> => ({
+  name,
+  description: `${name} tool`,
+  input_schema: { type: 'object', properties: {} },
+});
 const readCall = {
   role: 'assistant',
   content: [{ type: 'tool_use', id: 'toolu_read', name: 'Read', input: { file_path: 'shot.png' } }],
@@ -216,12 +223,6 @@ describe('tool-result media on translate routes', () => {
 });
 
 describe('mid-conversation tool changes on translate routes', () => {
-  const tool = (name: string): Record<string, unknown> => ({
-    name,
-    description: `${name} tool`,
-    input_schema: { type: 'object', properties: {} },
-  });
-
   it('declare the tool list the conversation ends on, with a note where the change happened', async () => {
     const { wire, client } = await send({
       model: 'mapped-model',
@@ -259,6 +260,58 @@ describe('mid-conversation tool changes on translate routes', () => {
         { type: 'text', text: '[Tool added: Paint]' },
       ],
     });
+    expect(client.status).toBe(200);
+  });
+});
+
+describe('tool search on translate routes', () => {
+  it("runs Claude Code's ToolSearch round trip with every tool declared up front", async () => {
+    const { wire, client } = await send({
+      model: 'mapped-model',
+      max_tokens: 256,
+      tools: [tool('Read'), { ...tool('mcp__github__search'), defer_loading: true }, tool('ToolSearch')],
+      messages: [
+        { role: 'user', content: 'search my github issues' },
+        {
+          role: 'assistant',
+          content: [{
+            type: 'tool_use',
+            id: 'toolu_search',
+            name: 'ToolSearch',
+            input: { query: 'select:mcp__github__search' },
+          }],
+        },
+        {
+          role: 'user',
+          content: [{
+            type: 'tool_result',
+            tool_use_id: 'toolu_search',
+            content: [{ type: 'tool_reference', tool_name: 'mcp__github__search' }],
+          }],
+        },
+        {
+          role: 'system',
+          content: [{ type: 'tool_addition', tool: { type: 'tool_reference', name: 'mcp__github__search' } }],
+        },
+      ],
+    });
+
+    const declared = (wire.tools as Array<{ function: { name: string } }>)
+      .map((entry) => entry.function.name);
+    expect(declared).toEqual(['Read', 'mcp__github__search', 'ToolSearch']);
+    const messages = wire.messages as Array<Record<string, unknown>>;
+    expect(messages.map((message) => message.role)).toEqual(['user', 'assistant', 'tool', 'system']);
+    expect(messages[2]).toEqual({
+      role: 'tool',
+      tool_call_id: 'toolu_search',
+      content: '[Tool loaded: mcp__github__search]',
+    });
+    // A lone text block goes out as a plain string.
+    expect(messages[3]).toEqual({
+      role: 'system',
+      content: '[Tool added: mcp__github__search]',
+    });
+    expect(JSON.stringify(wire)).not.toContain('defer_loading');
     expect(client.status).toBe(200);
   });
 });
