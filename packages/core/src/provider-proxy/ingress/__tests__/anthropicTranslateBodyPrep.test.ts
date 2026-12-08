@@ -19,6 +19,7 @@ import { transformAnthropicRequestToUnified } from '../../../transformer/transfo
 import {
   DocumentNotSupportedError,
   prepareAnthropicTranslateBody,
+  TOOL_SEARCH_NOTE,
   UnsupportedContentBlockError,
 } from '../anthropicTranslateBodyPrep';
 
@@ -172,7 +173,8 @@ describe('prepareAnthropicTranslateBody', () => {
         { type: 'text', text: '[Tool added: Paint]' },
       ]);
       expect(body.messages[4]!.content).toEqual([{ type: 'text', text: '[Tool removed: Search]' }]);
-      // The decoder, strict as ever, now accepts the turn.
+      // The decoder, strict as ever, now accepts the turn. No deferred tool
+      // survives the fold, so the request gets no "nothing is deferred" note.
       const unified = transformAnthropicRequestToUnified(body);
       expect(unified.tools?.map((entry) => entry.function.name)).toEqual(['Paint']);
       expect(unified.messages[2]?.content).toEqual(body.messages[2]!.content);
@@ -310,6 +312,51 @@ describe('prepareAnthropicTranslateBody', () => {
         { type: 'text', text: '[Tool search loaded: mcp__github__search]' },
         ...webSearch,
       ]);
+    });
+  });
+
+  describe('the note that nothing is deferred', () => {
+    const tool = (name: string): Record<string, unknown> => ({
+      name,
+      description: `${name} tool`,
+      input_schema: { type: 'object', properties: {} },
+    });
+    const hi = [{ role: 'user', content: 'hi' }];
+    const deferred = [{ ...tool('mcp__github__search'), defer_loading: true }];
+
+    it('lands once at the end of the system prompt when tools arrive deferred', async () => {
+      const asBlocks = { system: [{ type: 'text', text: 'You are terse.' }], tools: deferred, messages: hi };
+      await prepareAnthropicTranslateBody(asBlocks);
+      expect(asBlocks.system).toEqual([
+        { type: 'text', text: 'You are terse.' },
+        { type: 'text', text: TOOL_SEARCH_NOTE },
+      ]);
+
+      const asString = { system: 'You are terse.', tools: deferred, messages: hi };
+      await prepareAnthropicTranslateBody(asString);
+      expect(asString.system).toBe(`You are terse.\n\n${TOOL_SEARCH_NOTE}`);
+
+      const without = { tools: deferred, messages: hi };
+      await prepareAnthropicTranslateBody(without);
+      expect(without.system).toBe(TOOL_SEARCH_NOTE);
+    });
+
+    it('lands for a ToolSearch tool on its own, and not for plain requests', async () => {
+      const searched = { system: 'You are terse.', tools: [tool('Read'), tool('ToolSearch')], messages: hi };
+      await prepareAnthropicTranslateBody(searched);
+      expect(searched.system).toBe(`You are terse.\n\n${TOOL_SEARCH_NOTE}`);
+
+      const plain = { system: 'You are terse.', tools: [tool('Read')], messages: hi };
+      await prepareAnthropicTranslateBody(plain);
+      expect(plain.system).toBe('You are terse.');
+    });
+
+    it('is not appended twice when the same body is prepared again', async () => {
+      const body = { system: [{ type: 'text', text: 'You are terse.' }], tools: deferred, messages: hi };
+      await prepareAnthropicTranslateBody(body);
+      const once = JSON.stringify(body);
+      await prepareAnthropicTranslateBody(body);
+      expect(JSON.stringify(body)).toBe(once);
     });
   });
 

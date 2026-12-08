@@ -14,7 +14,7 @@
  * `system` turn inside `messages` carrying `tool_addition` / `tool_removal`
  * blocks — into the tool list the conversation ends on, and carries a
  * `ToolSearch` round trip (`tool_reference` blocks) with every tool declared
- * up front.
+ * up front, under a system-prompt note saying the schemas are loaded.
  *
  * Driven at the chain level (no sockets): Anthropic body → pre-pass →
  * endpoint decoder → OpenAI-chat encoder, with the fetch seam capturing the
@@ -32,7 +32,7 @@ import type { LLMProvider } from '../../transformer/types';
 import { TransformerChainExecutor } from '../../transformer/TransformerChainExecutor';
 import { AnthropicTransformer } from '../../transformer/transformers/AnthropicTransformer';
 import { OpenAITransformer } from '../../transformer/transformers/OpenAITransformer';
-import { prepareAnthropicTranslateBody } from '../ingress/anthropicTranslateBodyPrep';
+import { prepareAnthropicTranslateBody, TOOL_SEARCH_NOTE } from '../ingress/anthropicTranslateBodyPrep';
 
 const provider: LLMProvider = {
   name: 'chat-upstream',
@@ -269,6 +269,7 @@ describe('tool search on translate routes', () => {
     const { wire, client } = await send({
       model: 'mapped-model',
       max_tokens: 256,
+      system: 'You are terse.',
       tools: [tool('Read'), { ...tool('mcp__github__search'), defer_loading: true }, tool('ToolSearch')],
       messages: [
         { role: 'user', content: 'search my github issues' },
@@ -300,14 +301,19 @@ describe('tool search on translate routes', () => {
       .map((entry) => entry.function.name);
     expect(declared).toEqual(['Read', 'mcp__github__search', 'ToolSearch']);
     const messages = wire.messages as Array<Record<string, unknown>>;
-    expect(messages.map((message) => message.role)).toEqual(['user', 'assistant', 'tool', 'system']);
-    expect(messages[2]).toEqual({
+    expect(messages.map((message) => message.role)).toEqual(['system', 'user', 'assistant', 'tool', 'system']);
+    // The client's prompt says the schemas are not loaded; the route says otherwise.
+    expect(messages[0]).toEqual({
+      role: 'system',
+      content: `You are terse.\n\n${TOOL_SEARCH_NOTE}`,
+    });
+    expect(messages[3]).toEqual({
       role: 'tool',
       tool_call_id: 'toolu_search',
       content: '[Tool loaded: mcp__github__search]',
     });
     // A lone text block goes out as a plain string.
-    expect(messages[3]).toEqual({
+    expect(messages[4]).toEqual({
       role: 'system',
       content: '[Tool added: mcp__github__search]',
     });
