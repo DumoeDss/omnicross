@@ -211,6 +211,8 @@ const MESSAGE_FIELDS: StringLookup = { type: true, role: true, content: true };
 const CALL_FIELDS: StringLookup = { type: true, call_id: true, name: true, namespace: true, arguments: true };
 const CUSTOM_CALL_FIELDS: StringLookup = { type: true, call_id: true, name: true, namespace: true, input: true };
 const OUTPUT_FIELDS: StringLookup = { type: true, call_id: true, output: true };
+/** A client-side result with no call to answer is addressed by name instead. */
+const NAMED_OUTPUT_FIELDS: StringLookup = { type: true, name: true, namespace: true, output: true };
 const ADDITIONAL_TOOLS_FIELDS: StringLookup = { type: true, role: true, tools: true };
 const IMAGE_PART_FIELDS: StringLookup = { type: true, image_url: true, detail: true };
 const TEXT_PART_FIELDS: StringLookup = { type: true, text: true };
@@ -355,9 +357,11 @@ function validateInputItem(value: unknown, path: string, dropped: string[]): voi
   }
   // Admitted and then SKIPPED by the transformer (SKIPPED_INPUT_ITEM_TYPES):
   // `reasoning` is model-internal thinking (its summary/encrypted_content are
-  // regenerated, never relayed); `agent_message` is agent-channel bookkeeping.
-  // Neither carries conversation content the upstream needs.
-  if (type === 'reasoning' || type === 'agent_message') {
+  // regenerated, never relayed); `agent_message` is agent-channel bookkeeping;
+  // `configuration_update` is the harness's marker that the reasoning effort
+  // changed mid-session — its effect is already baked into the history that
+  // follows it. None carries conversation content the upstream needs.
+  if (type === 'reasoning' || type === 'agent_message' || type === 'configuration_update') {
     collectDroppableExtras(value, TYPE_FIELD, path, dropped);
     return;
   }
@@ -380,6 +384,17 @@ function validateInputItem(value: unknown, path: string, dropped: string[]): voi
   if (type === 'function_call_output' || type === 'custom_tool_call_output') {
     if (isCodexThreadDeliveryReceipt(value)) {
       dropped.push(`${path}(codex_tui.send_message_to_thread)`);
+      return;
+    }
+    if (value.call_id === undefined) {
+      // A client-side result with NO call to answer: codex desktop injects
+      // Companion Page snapshots (`codex_apps_*`, namespace `agent`) addressed
+      // by `name`/`namespace` instead of `call_id`. The output is conversation
+      // content — the transformer carries it as a user note.
+      collectDroppableExtras(value, NAMED_OUTPUT_FIELDS, path, dropped);
+      assertString(value.name, `${path}.name`);
+      if (value.namespace !== undefined) assertString(value.namespace, `${path}.namespace`);
+      validateTextContent(value.output, `${path}.output`, dropped);
       return;
     }
     collectDroppableExtras(value, OUTPUT_FIELDS, path, dropped);

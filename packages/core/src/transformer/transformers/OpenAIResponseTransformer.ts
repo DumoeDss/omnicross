@@ -555,6 +555,12 @@ export class OpenAIResponseTransformer implements Transformer {
         // A custom tool RESULT. Same array-vs-string `output` shape as
         // `function_call_output`, so it gets the same flattening.
         if (itemType === 'custom_tool_call_output') {
+          // No `call_id`: a client-side result with no call to answer — a
+          // `tool` message cannot represent it (see clientToolResultNote).
+          if (typeof entry.call_id !== 'string' || !entry.call_id) {
+            messages.push(clientToolResultNote(entry));
+            continue;
+          }
           rememberCustomCall(codexTools, entry.call_id);
           messages.push({
             role: 'tool',
@@ -617,6 +623,12 @@ export class OpenAIResponseTransformer implements Transformer {
         // type error`) — and the resulting upstream error surfaced to the client
         // as a truncated stream, not as the 400 it was. Flatten to text.
         if (itemType === 'function_call_output') {
+          // No `call_id`: a client-side result with no call to answer — a
+          // `tool` message cannot represent it (see clientToolResultNote).
+          if (typeof entry.call_id !== 'string' || !entry.call_id) {
+            messages.push(clientToolResultNote(entry));
+            continue;
+          }
           messages.push({
             role: 'tool',
             content: responsesContentToUnified(entry.output) ?? '',
@@ -960,6 +972,8 @@ const TEXT_PART_TYPES = new Set(['text', 'input_text', 'output_text', 'summary_t
  * Responses `input` item types with no OpenAI-chat equivalent — dropped on decode.
  *
  * - `agent_message` — codex multi-agent inbound message; no chat role fits it.
+ * - `configuration_update` — the harness's marker that the reasoning effort
+ *   changed mid-session; its effect is already in the history that follows it.
  *
  * `reasoning` is NOT skipped: its `summary_text` parts are stashed on the
  * transformer context (see `responsesReasoningReplay`) so a chat upstream that
@@ -970,7 +984,24 @@ const TEXT_PART_TYPES = new Set(['text', 'input_text', 'output_text', 'summary_t
  * dropped: see `collectCodexTools` and the custom-tool branches in
  * `transformRequestOut`.
  */
-const SKIPPED_INPUT_ITEM_TYPES = new Set(['agent_message']);
+const SKIPPED_INPUT_ITEM_TYPES = new Set(['agent_message', 'configuration_update']);
+
+/**
+ * A client-side tool result with NO call to answer. codex desktop injects
+ * Companion Page snapshots (`codex_apps_*`, namespace `agent`) as a
+ * `*_call_output` addressed by `name`/`namespace` instead of `call_id`: no
+ * call item precedes it, so a chat `tool` message — which must carry a
+ * `tool_call_id` — cannot represent it. The output is conversation content,
+ * so it rides as a user note rather than being dropped.
+ */
+function clientToolResultNote(entry: Record<string, unknown>): UnifiedMessage {
+  const namespace = typeof entry.namespace === 'string' && entry.namespace ? `${entry.namespace}.` : '';
+  const name = typeof entry.name === 'string' ? entry.name : 'unknown tool';
+  const label = `[Tool result: ${namespace}${name}]`;
+  const output = responsesContentToUnified(entry.output);
+  if (Array.isArray(output)) return { role: 'user', content: [{ type: 'text', text: label }, ...output] };
+  return { role: 'user', content: output ? `${label}\n${output}` : label };
+}
 
 
 function isResponsesRecord(value: unknown): value is Record<string, unknown> {
