@@ -75,7 +75,7 @@ Responses 的 function/custom tool 只要求模型返回调用项，工具通常
 跨协议损失的直接证据包括：
 
 - `OpenAIResponseTransformer` 的公开请求类型只列出有限顶层字段；`transformRequestOut` 把 Responses 降为 Unified Chat。
-- `SKIPPED_INPUT_ITEM_TYPES` 当前包含 `reasoning` 与 `agent_message`（`OpenAIResponseTransformer.ts:513`）。
+- `SKIPPED_INPUT_ITEM_TYPES` 当前包含 `agent_message` 与 `configuration_update`；没有 `call_id` 的 `*_call_output`（codex 桌面端按 `name`/`namespace` 注入的 Companion Page 快照）降为一条 user 文本说明（`OpenAIResponseTransformer.ts`）。
 - outbound 与 resident proxy 都直接 `Buffer.concat(...).toString('utf8')`（`outboundApiRouter.ts:299`、`providerProxyShared.ts:78`）。
 - relay 对 SSE 和 JSON 重新设置少量头（`providerProxyShared.ts:303`、`:351`）。
 

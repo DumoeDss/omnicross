@@ -200,15 +200,52 @@ describe('validateReducedResponsesRequest', () => {
     ]);
   });
 
-  it('admits local thread-delivery receipts while still rejecting unpaired tool results', () => {
+  it('admits local thread-delivery receipts with a named audit line', () => {
     const receipt = { type: 'function_call_output', id: 'fco_local', namespace: 'codex_tui',
       name: 'send_message_to_thread', output: 'delivered' };
     expect(validateReducedResponsesRequest({ input: [receipt] }, chatCapabilities))
       .toEqual(['$.input[0](codex_tui.send_message_to_thread)']);
-    for (const item of [{ ...receipt, namespace: 'functions' }, { ...receipt, name: 'exec' },
-      { ...receipt, call_id: null }, { ...receipt, output: {} }]) {
-      expect(() => validateReducedResponsesRequest({ input: [item] }, chatCapabilities)).toThrow('call_id');
+  });
+
+  it('admits client-side tool results addressed by name instead of call_id', () => {
+    // Real rollout shape (342 occurrences): codex desktop injects Companion
+    // Page snapshots as a `function_call_output` carrying `name`/`namespace`
+    // and NO `call_id` — there is no call to answer. The output is
+    // conversation content, which the transformer carries as a user note.
+    const snapshot = { type: 'function_call_output', id: 'fco_01a1ef2a', namespace: 'agent',
+      name: 'codex_apps_selected_page_part_1_of_1', output: 'Companion Page snapshot part 1 of 1:\n{}',
+      internal_chat_message_metadata_passthrough: { turn_id: 't1', create_time: 1 } };
+    for (const capabilities of [chatCapabilities, anthropicCapabilities, responsesCapabilities]) {
+      expect(validateReducedResponsesRequest({ input: [snapshot] }, capabilities)).toEqual([
+        '$.input[0].id',
+        '$.input[0].internal_chat_message_metadata_passthrough',
+      ]);
     }
+    // Nothing addresses a nameless result, and the content fields stay typed.
+    const { name: _name, ...nameless } = snapshot;
+    for (const [item, detail] of [
+      [nameless, '$.input[0].name must be a string'],
+      [{ ...snapshot, call_id: null }, '$.input[0].call_id must be a string'],
+      [{ ...snapshot, namespace: 7 }, '$.input[0].namespace must be a string'],
+      [{ ...snapshot, output: {} }, '$.input[0].output must be text or a non-empty array of text parts'],
+    ] as const) {
+      expect(() => validateReducedResponsesRequest({ input: [item] }, chatCapabilities)).toThrow(detail);
+    }
+  });
+
+  it('admits harness configuration_update markers as droppable bookkeeping', () => {
+    // Real rollout shape (31 occurrences): recorded when the reasoning effort
+    // changes mid-session. The transformer skips it, so nothing reaches the
+    // upstream; admission costs a named audit line, not a 400.
+    expect(validateReducedResponsesRequest({
+      input: [
+        { type: 'configuration_update', reasoning: { effort: 'xhigh' } },
+        { type: 'message', role: 'user', content: 'hi' },
+      ],
+    }, chatCapabilities)).toEqual(['$.input[0].reasoning']);
+    expect(validateReducedResponsesRequest({
+      input: [{ type: 'configuration_update' }],
+    }, responsesCapabilities)).toEqual([]);
   });
 
   it('admits the full codex Responses-Lite item surface (bookkeeping = droppable)', () => {
