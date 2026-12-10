@@ -36,6 +36,14 @@ export interface AuthApplyHints {
   /** Resolved model id — same purpose as `upstreamUrl`. */
   resolvedModel?: string;
   /**
+   * The client's ORIGINAL requested model id (pre route/gateway mapping).
+   * Matched against a selected account's own `modelMappings` override
+   * (account-pool model routing) — the winning target is reported back through
+   * `reportSelection` as the actual upstream model. Absent ⇒ the strategy falls
+   * back to `resolvedModel` as the match source (pre-change behavior).
+   */
+  requestedModel?: string;
+  /**
    * Stable per-conversation session key (subscription-account-scheduling, D5).
    * When present it drives the account pool's sticky session affinity; absent ⇒
    * pure priority/LRU selection (still correct — affinity only loses stickiness).

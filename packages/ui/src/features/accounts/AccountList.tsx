@@ -21,6 +21,7 @@ import { ProxyEditor, seedFromSanitized } from '@/components/ProxyEditor';
 import { useTranslation } from '@/shared/state/LocaleContext';
 import { cn } from '@/shared/utils/utils';
 
+import { AccountModelMappingsEditor } from './AccountModelMappingsEditor';
 import { StatusBadge } from './StatusBadge';
 import { SupportedModelsEditor } from './SupportedModelsEditor';
 import { AccountAllowance } from './AccountAllowance';
@@ -57,6 +58,12 @@ interface AccountListProps {
   onSetSupportedModels?: (
     id: string,
     supportedModels: string[] | Record<string, string> | undefined,
+  ) => Promise<{ success: boolean; message?: string }>;
+  /** Set (or clear) one account's model mapping override (account-pool model
+   *  routing) — `{ source, target }` rows matched against the requested model. */
+  onSetModelMappings?: (
+    id: string,
+    modelMappings: import('@/daemon/types').AccountModelMappingView[] | undefined,
   ) => Promise<{ success: boolean; message?: string }>;
   /** Refresh the ACTIVE account's OAuth token (shown on the active+expired row). */
   onRefreshActive?: () => Promise<RefreshResult>;
@@ -95,6 +102,7 @@ export function AccountList({
   onSetPriority,
   onSetProxy,
   onSetSupportedModels,
+  onSetModelMappings,
   onRefreshActive,
 }: AccountListProps) {
   const t = useTranslation();
@@ -399,6 +407,19 @@ export function AccountList({
                         busy={rowBusy}
                         onSave={(value) => void onSetSupportedModels(acc.id, value)}
                         onClear={() => void onSetSupportedModels(acc.id, undefined)}
+                      />
+                    </div>
+                  ) : null}
+                  {onSetModelMappings && providerId === 'opencodego' ? (
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-medium text-muted-foreground">
+                        {t('accounts.detail.modelMappings')}
+                      </label>
+                      <AccountModelMappingsEditor
+                        value={acc.modelMappings}
+                        busy={rowBusy}
+                        onSave={(value) => void onSetModelMappings(acc.id, value)}
+                        onClear={() => void onSetModelMappings(acc.id, undefined)}
                       />
                     </div>
                   ) : null}

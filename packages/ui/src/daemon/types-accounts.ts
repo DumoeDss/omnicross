@@ -25,6 +25,16 @@ export type TokenStatus = 'unconfigured' | 'authorized' | 'configured' | 'expire
 /** Managed-account credential warning code computed by the daemon. */
 export type SyncWarningCode = 'duplicate-token';
 
+/**
+ * One per-account model mapping row (account-pool model routing): `source` is
+ * an exact requested model id, a `*`-wildcard pattern, or `*`; `target` is the
+ * model this account sends for a match.
+ */
+export interface AccountModelMappingView {
+  source: string;
+  target: string;
+}
+
 /** Status of a single subscription provider's credential. */
 export interface SubscriptionStatusEntry {
   providerId: SubscriptionProviderId;
@@ -95,6 +105,11 @@ export interface SubscriptionAccountSanitized {
    *  allow-list (skip-only) or an object logical→actual map. Absent ⇒ all models,
    *  no remap. Secret-free (model ids only). */
   supportedModels?: string[] | Record<string, string>;
+  /** Per-account model mapping OVERRIDE (account-pool model routing): rows match
+   *  the client's requested model (exact → `*`-pattern → catch-all) and their
+   *  target replaces the pool-level mapping for requests THIS account serves.
+   *  Absent ⇒ the account pool's own mapping applies. Secret-free. */
+  modelMappings?: AccountModelMappingView[];
   /** COARSE client-fingerprint captured-status (subscription-client-fingerprint #7):
    *  whether this account has a frozen client identity. Present only when replay is
    *  enabled (claude only). Boolean ONLY — the raw captured headers never leave. */
@@ -159,6 +174,8 @@ export interface AccountConnectionTestResult {
   marked?: boolean;
   tier?: AccountProbeRecord['tier'];
   model?: string;
+  /** Upstream HTTP status when the probe reached the upstream. */
+  status?: number;
   message?: string;
 }
 

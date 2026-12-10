@@ -13,6 +13,9 @@ export default defineConfig({
     'scheduler/accountModelMap': 'src/scheduler/accountModelMap.ts',
     // Consumed as a subpath by the daemon's route-lease preflight.
     'ports/credential-store': 'src/ports/credential-store.ts',
+    // Consumed as a subpath by the daemon's opencodego account connection test
+    // (the real minimal model request: half/shape/URL + the default model map).
+    'opencodego/probe': 'src/opencodego/probe.ts',
   },
   format: ['esm', 'cjs'],
   dts: true,

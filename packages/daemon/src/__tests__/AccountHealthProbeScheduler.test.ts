@@ -494,3 +494,124 @@ describe('AccountHealthProbeScheduler', () => {
     s.dispose();
   });
 });
+
+describe('opencodego manual connection test — a REAL model request', () => {
+  function openCodeGoStore(defaultModel = 'glm-5.4', token = 'OC-KEY'): ProbeCredentialStore {
+    const config = {
+      updatedAt: '',
+      opencodego: { authMethod: 'manual', status: 'configured', apiKey: token },
+      opencodegoAccounts: [
+        {
+          id: 'oc-1',
+          createdAt: '2026-01-01T00:00:00.000Z',
+          tokens: {
+            authMethod: 'manual',
+            status: 'configured',
+            apiKey: token,
+            modelMap: { default: { modelId: defaultModel } },
+          },
+        },
+      ],
+      activeOpencodegoAccountId: 'oc-1',
+    } as unknown as AccountTokensConfig;
+    return makeStore(config, { 'oc-1': token });
+  }
+
+  it('sends one minimal request on the model half/wire with the egress identity', async () => {
+    const fetchMock = vi.fn(async () => new Response('{"id":"x","choices":[]}', { status: 200 }));
+    const s = new AccountHealthProbeScheduler(
+      openCodeGoStore(),
+      new SubscriptionAccountHealth(),
+      noopLogger,
+      cfg(),
+      { fetchImpl: fetchMock as unknown as ProbeFetch },
+    );
+
+    const outcome = await s.testAccountConnection('opencodego', 'oc-1');
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://opencode.ai/zen/go/v1/chat/completions');
+    const headers = init.headers as Record<string, string>;
+    expect(headers.Authorization).toBe('Bearer OC-KEY');
+    expect(headers['x-opencode-session']).toBeTruthy();
+    expect(JSON.parse(String(init.body))).toMatchObject({ model: 'glm-5.4', max_tokens: 1 });
+    expect(outcome).toMatchObject({ ok: true, tier: 'generation', model: 'glm-5.4', status: 200 });
+    expect(outcome.message).toBeUndefined();
+  });
+
+  it('surfaces the upstream status + message and marks a 401', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        '{"type":"error","error":{"type":"authentication_error","message":"This API key has expired."}}',
+        { status: 401 },
+      ),
+    );
+    const s = new AccountHealthProbeScheduler(
+      openCodeGoStore(),
+      new SubscriptionAccountHealth(),
+      noopLogger,
+      cfg(),
+      { fetchImpl: fetchMock as unknown as ProbeFetch },
+    );
+
+    const outcome = await s.testAccountConnection('opencodego', 'oc-1');
+    expect(outcome.ok).toBe(false);
+    expect(outcome.marked).toBe(true);
+    expect(outcome.tier).toBe('generation');
+    expect(outcome.status).toBe(401);
+    expect(outcome.message).toBe('This API key has expired.');
+  });
+
+  it('a model-not-included 400 falls back once to a live chat model instead of failing the account', async () => {
+    const calls: Array<{ url: string; method: string; body?: unknown }> = [];
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      calls.push({ url, method: String(init.method), body: init.body ? JSON.parse(String(init.body)) : undefined });
+      if (String(init.method) === 'GET') {
+        return new Response(JSON.stringify({ object: 'list', data: [{ id: 'glm-5.4', type: 'chat' }] }), {
+          status: 200,
+        });
+      }
+      const model = JSON.parse(String(init.body)).model as string;
+      if (model === 'kimi-k2.6') {
+        return new Response(
+          JSON.stringify({ error: { type: 'api_error', message: "Model kimi-k2.6 isn't included in OpenCode Go." } }),
+          { status: 400 },
+        );
+      }
+      return new Response('{"id":"x","choices":[]}', { status: 200 });
+    });
+    const s = new AccountHealthProbeScheduler(
+      openCodeGoStore('kimi-k2.6'),
+      new SubscriptionAccountHealth(),
+      noopLogger,
+      cfg(),
+      { fetchImpl: fetchMock as unknown as ProbeFetch },
+    );
+
+    const outcome = await s.testAccountConnection('opencodego', 'oc-1');
+
+    expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
+      'POST https://opencode.ai/zen/go/v1/chat/completions',
+      'GET https://opencode.ai/zen/go/v1/models',
+      'POST https://opencode.ai/zen/go/v1/chat/completions',
+    ]);
+    expect(outcome).toMatchObject({ ok: true, tier: 'generation', model: 'glm-5.4', status: 200 });
+  });
+
+  it('a missing token is still a local 401 with no upstream call', async () => {
+    const fetchMock = vi.fn(async () => new Response('', { status: 200 }));
+    const base = await openCodeGoStore().getFullConfig();
+    const store = makeStore(base, { 'oc-1': null });
+    const s = new AccountHealthProbeScheduler(
+      store,
+      new SubscriptionAccountHealth(),
+      noopLogger,
+      cfg(),
+      { fetchImpl: fetchMock as unknown as ProbeFetch },
+    );
+    const outcome = await s.testAccountConnection('opencodego', 'oc-1');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(outcome).toMatchObject({ ok: false, marked: true, tier: 'local' });
+  });
+});

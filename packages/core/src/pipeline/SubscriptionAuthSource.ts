@@ -231,6 +231,7 @@ export class SubscriptionAuthSource implements AuthSource {
         // strategy chooses wire-specific auth headers. Keep that hint live.
         get upstreamUrl() { return hints.upstreamUrl; },
         resolvedModel: hints.model,
+        requestedModel: hints.requestedModel,
         sessionKey: hints.sessionKey,
         callerOpenCodeSession: hints.callerOpenCodeSession,
         reportSelection: hints.reportSelection,

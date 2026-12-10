@@ -64,6 +64,7 @@ import { dirname } from 'node:path';
 
 import type {
   AccountClientIdentity,
+  AccountModelMapping,
   AccountTokensConfig,
   AntigravityTokenConfig,
   ClaudeTokenConfig,
@@ -789,6 +790,23 @@ export class JsonSubscriptionCredentialStore implements SubscriptionCredentialSt
   ): Promise<{ ok: boolean }> {
     const config = this.readConfig();
     const result = accountMulti.setAccountSupportedModels(config, providerId, accountId, supportedModels);
+    if (!result.ok) return result;
+    this.persist({ ...config, updatedAt: new Date().toISOString() });
+    return result;
+  }
+
+  /**
+   * Set (or CLEAR, with `undefined`) one account's model mapping override
+   * (account-pool model routing). Secret-free (model ids/patterns only; the
+   * mirror invariant is untouched). Rejects an unknown id.
+   */
+  async setAccountModelMappings(
+    providerId: SubscriptionProviderId,
+    accountId: string,
+    modelMappings: AccountModelMapping[] | undefined,
+  ): Promise<{ ok: boolean }> {
+    const config = this.readConfig();
+    const result = accountMulti.setAccountModelMappings(config, providerId, accountId, modelMappings);
     if (!result.ok) return result;
     this.persist({ ...config, updatedAt: new Date().toISOString() });
     return result;

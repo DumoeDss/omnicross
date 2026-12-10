@@ -242,7 +242,7 @@ describe('SubscriptionProviderRegistry', () => {
       estimatedInputTokens: 100,
     }, undefined);
     expect(result.scenario).toBe('default');
-    expect(result.resolvedModel).toBe('kimi-k2.6');
+    expect(result.resolvedModel).toBe('deepseek-v4.1-flash');
   });
 
   it('opencodego modelMapper picks long_context scenario above threshold', () => {
@@ -255,7 +255,7 @@ describe('SubscriptionProviderRegistry', () => {
       estimatedInputTokens: 100_000,
     }, undefined);
     expect(result.scenario).toBe('long_context');
-    expect(result.resolvedModel).toBe('minimax-m2.5');
+    expect(result.resolvedModel).toBe('minimax-m4');
   });
 
   it('opencodego modelMapper passes an OpenCode-native model id through VERBATIM (no scenario override)', () => {
@@ -270,7 +270,7 @@ describe('SubscriptionProviderRegistry', () => {
       estimatedInputTokens: 90_000,
       matchText: 'implement the refactor, debug and benchmark the build',
     };
-    for (const modelId of ['deepseek-v4-flash', 'deepseek-v4-pro', 'glm-5.2', 'kimi-k2.6', 'minimax-m2.5', 'qwen3.6-plus']) {
+    for (const modelId of ['deepseek-v4.1-flash', 'deepseek-v4-pro', 'glm-5.4', 'kimi-k3', 'minimax-m4', 'qwen3.8-flash']) {
       const result = profile.modelMapper!(modelId, complexSummary, undefined);
       expect(result.resolvedModel, modelId).toBe(modelId);
     }
@@ -286,7 +286,7 @@ describe('SubscriptionProviderRegistry', () => {
       estimatedInputTokens: 100,
     }, undefined);
     expect(result.scenario).toBe('default');
-    expect(result.resolvedModel).toBe('kimi-k2.6'); // scenario default, NOT the alias
+    expect(result.resolvedModel).toBe('deepseek-v4.1-flash'); // scenario default, NOT the alias
   });
 
   it('opencodego modelMapper: an explicit user modelMap still wins for alias models', () => {
@@ -301,52 +301,53 @@ describe('SubscriptionProviderRegistry', () => {
     expect(result.resolvedModel).toBe('glm-5.2');
   });
 
-  it('opencodego nextFallback returns null when exhausted', () => {
+  it('opencodego nextFallback is OPT-IN: no configured fallbacks → null (never a built-in chain)', () => {
     const tokens = mockTokens();
     const accounts = new SubscriptionAccountService(tokens);
     const registry = new SubscriptionProviderRegistry(accounts, tokens);
     const profile = registry.getProfile('opencodego')!;
-    // First fallback should be available
-    const first = profile.nextFallback!('default', ['kimi-k2.6'], undefined);
-    expect(first?.modelId).toBe('mimo-v2-pro');
-    // After all defaults attempted, returns null
-    const exhausted = profile.nextFallback!('default', ['kimi-k2.6', 'mimo-v2-pro', 'qwen3.6-plus'], undefined);
-    expect(exhausted).toBeNull();
+    // No operator `fallbacks` list ⇒ a failed primary surfaces its own error.
+    expect(profile.nextFallback!('default', ['deepseek-v4.1-flash'], undefined)).toBeNull();
+    // A configured list walks and then exhausts.
+    const config = {
+      authMethod: 'manual' as const,
+      status: 'configured' as const,
+      fallbacks: { default: [{ modelId: 'deepseek-v4-pro' }, { modelId: 'glm-5.4' }] },
+    };
+    expect(profile.nextFallback!('default', ['deepseek-v4.1-flash'], config)?.modelId).toBe('deepseek-v4-pro');
+    expect(profile.nextFallback!('default', ['deepseek-v4.1-flash', 'deepseek-v4-pro'], config)?.modelId).toBe('glm-5.4');
+    expect(profile.nextFallback!('default', ['deepseek-v4.1-flash', 'deepseek-v4-pro', 'glm-5.4'], config)).toBeNull();
   });
 
-  it('opencodego modelMapper resolves complex scenario to glm-5.1 (D4 fix)', () => {
+  it('opencodego modelMapper resolves the complex scenario to the built-in glm-5.4', () => {
     const tokens = mockTokens();
     const accounts = new SubscriptionAccountService(tokens);
     const registry = new SubscriptionProviderRegistry(accounts, tokens);
     const profile = registry.getProfile('opencodego')!;
-    // The scenario router never auto-selects `complex`, so drive it via an
-    // explicit user modelMap key that itself omits `complex` — the resolver
-    // falls through to DEFAULT_OPENCODEGO_MODEL_MAP.complex. Easiest: assert
-    // the resolved model id for a config whose modelMap forces `complex`.
+    // Drive the `complex` keyword heuristic ("implement"/"refactor") with a
+    // client-alias model (native ids pass through and never hit the default map).
     const result = profile.modelMapper!(
-      'sdk-model',
-      { messageCount: 1, estimatedInputTokens: 100 },
-      { authMethod: 'manual', status: 'configured', modelMap: { complex: { modelId: 'glm-5.1' } } },
+      'claude-opus-5-5',
+      { messageCount: 1, estimatedInputTokens: 100, matchText: ['implement the refactor'] },
+      undefined,
     );
-    // modelMapper itself routes by scenario; `complex` is not auto-selected, so
-    // assert the built-in default directly instead.
-    expect(result.resolvedModel).toBe('kimi-k2.6');
-    expect(result.scenario).toBe('default');
+    expect(result.scenario).toBe('complex');
+    expect(result.resolvedModel).toBe('glm-5.4');
   });
 
-  it('opencodego nextFallback walks the background list (dormant scenario)', () => {
+  it('opencodego nextFallback walks a CONFIGURED background list (dormant scenario)', () => {
     const tokens = mockTokens();
     const accounts = new SubscriptionAccountService(tokens);
     const registry = new SubscriptionProviderRegistry(accounts, tokens);
     const profile = registry.getProfile('opencodego')!;
-    // background is dormant (router never selects it) but its default fallback
-    // list is still resolvable when a caller passes the scenario explicitly.
-    const first = profile.nextFallback!('background', [], undefined);
-    expect(first?.modelId).toBe('qwen3.6-plus');
-    const second = profile.nextFallback!('background', ['qwen3.6-plus'], undefined);
-    expect(second?.modelId).toBe('minimax-m2.5');
-    const exhausted = profile.nextFallback!('background', ['qwen3.6-plus', 'minimax-m2.5'], undefined);
-    expect(exhausted).toBeNull();
+    const config = {
+      authMethod: 'manual' as const,
+      status: 'configured' as const,
+      fallbacks: { background: [{ modelId: 'qwen3.8-flash' }, { modelId: 'deepseek-v4.1-flash' }] },
+    };
+    expect(profile.nextFallback!('background', [], config)?.modelId).toBe('qwen3.8-flash');
+    expect(profile.nextFallback!('background', ['qwen3.8-flash'], config)?.modelId).toBe('deepseek-v4.1-flash');
+    expect(profile.nextFallback!('background', ['qwen3.8-flash', 'deepseek-v4.1-flash'], config)).toBeNull();
   });
 
   // ── Circuit breaker consult (D5) ────────────────────────────────────────────
@@ -369,15 +370,20 @@ describe('SubscriptionProviderRegistry', () => {
     const accounts = new SubscriptionAccountService(tokens);
     const registry = new SubscriptionProviderRegistry(accounts, tokens);
     const profile = registry.getProfile('opencodego')!;
-    // default fallbacks: [mimo-v2-pro, qwen3.6-plus]. With no breaker tripped,
-    // the first candidate is mimo-v2-pro.
-    expect(profile.nextFallback!('default', ['kimi-k2.6'], undefined)?.modelId).toBe('mimo-v2-pro');
-    // Open mimo-v2-pro's circuit (3 consecutive failures).
-    profile.recordModelOutcome!('mimo-v2-pro', false);
-    profile.recordModelOutcome!('mimo-v2-pro', false);
-    profile.recordModelOutcome!('mimo-v2-pro', false);
-    // Now nextFallback skips the open mimo-v2-pro → returns qwen3.6-plus.
-    expect(profile.nextFallback!('default', ['kimi-k2.6'], undefined)?.modelId).toBe('qwen3.6-plus');
+    // Operator-configured fallbacks: [deepseek-v4-pro, glm-5.4]. With no breaker
+    // tripped, the first candidate is deepseek-v4-pro.
+    const config = {
+      authMethod: 'manual' as const,
+      status: 'configured' as const,
+      fallbacks: { default: [{ modelId: 'deepseek-v4-pro' }, { modelId: 'glm-5.4' }] },
+    };
+    expect(profile.nextFallback!('default', ['deepseek-v4.1-flash'], config)?.modelId).toBe('deepseek-v4-pro');
+    // Open deepseek-v4-pro's circuit (3 consecutive failures).
+    profile.recordModelOutcome!('deepseek-v4-pro', false);
+    profile.recordModelOutcome!('deepseek-v4-pro', false);
+    profile.recordModelOutcome!('deepseek-v4-pro', false);
+    // Now nextFallback skips the open deepseek-v4-pro → returns glm-5.4.
+    expect(profile.nextFallback!('default', ['deepseek-v4.1-flash'], config)?.modelId).toBe('glm-5.4');
   });
 
   it('opencodego allowModel reflects the breaker (open after 3 failures, fail-closed within window)', () => {

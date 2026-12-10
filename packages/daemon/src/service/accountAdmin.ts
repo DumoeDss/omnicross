@@ -30,6 +30,7 @@ import {
   type SubscriptionTokenWriter,
   validateAccountBatchBody,
   validateAccountMetadataPatch,
+  validateAccountModelMappingsBody,
   validateSupportedModelsBody,
   validateTokenBody,
 } from '../admin/accountsWrite';
@@ -42,7 +43,14 @@ export interface AccountProbeService {
   testAccountConnection(
     providerId: SubscriptionProviderId,
     accountId: string,
-  ): Promise<{ ok: boolean; marked: boolean; tier: 'local' | 'upstream' | 'generation'; model?: string }>;
+  ): Promise<{
+    ok: boolean;
+    marked: boolean;
+    tier: 'local' | 'upstream' | 'generation';
+    model?: string;
+    status?: number;
+    message?: string;
+  }>;
 }
 
 /** The live handles the account service operates over. */
@@ -265,7 +273,14 @@ export async function testAccount(
     return fail(404, `account '${accountId}' not found`);
   }
   const result = await deps.accountProbeService.testAccountConnection(providerId, accountId);
-  return ok(200, { ok: result.ok, marked: result.marked, tier: result.tier, model: result.model });
+  return ok(200, {
+    ok: result.ok,
+    marked: result.marked,
+    tier: result.tier,
+    ...(result.model !== undefined ? { model: result.model } : {}),
+    ...(result.status !== undefined ? { status: result.status } : {}),
+    ...(result.message !== undefined ? { message: result.message } : {}),
+  });
 }
 
 /** `POST /accounts/:providerId/:accountId/label` — rename (label only). */
@@ -332,6 +347,30 @@ export async function setAccountSupportedModels(
   const parsed = validateSupportedModelsBody(body['supportedModels']);
   if (!parsed.ok) return fail(400, 'invalid supportedModels');
   const result = await deps.subscriptionTokenWriter.setAccountSupportedModels(providerId, accountId, parsed.value);
+  if (!result.ok) return fail(404, `account '${accountId}' not found`);
+  return ok(200, { ok: true });
+}
+
+/**
+ * `POST /accounts/:providerId/:accountId/model-mappings` — per-account model
+ * mapping override (account-pool model routing). `{ modelMappings }` is an
+ * array of `{ source, target }` rows or `null` to clear. Secret-free.
+ */
+export async function setAccountModelMappings(
+  deps: AccountAdminDeps,
+  rawProviderId: string | undefined,
+  accountId: string,
+  body: Record<string, unknown>,
+): Promise<ServiceResult> {
+  const providerId = asSubscriptionProviderId(rawProviderId);
+  if (!providerId) return unknownProvider(rawProviderId);
+  const parsed = validateAccountModelMappingsBody(body['modelMappings']);
+  if (!parsed.ok) return fail(400, 'invalid modelMappings');
+  const result = await deps.subscriptionTokenWriter.setAccountModelMappings(
+    providerId,
+    accountId,
+    parsed.value,
+  );
   if (!result.ok) return fail(404, `account '${accountId}' not found`);
   return ok(200, { ok: true });
 }

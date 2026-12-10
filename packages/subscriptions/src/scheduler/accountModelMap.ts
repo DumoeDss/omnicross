@@ -85,3 +85,61 @@ export function remapReportForAccount(
   const remapped = remapForAccount(supportedModels, model);
   return remapped === model ? undefined : remapped;
 }
+
+/** One account-level mapping row (mirrors `AccountModelMapping` in contracts). */
+export interface AccountModelMappingRow {
+  source: string;
+  target: string;
+}
+
+function nonBlank(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== '';
+}
+
+/** Glob-ish `*` matcher, case-insensitive — the gateway mapping's semantics. */
+function wildcardMatches(pattern: string, value: string): boolean {
+  const escaped = pattern
+    .split('*')
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'))
+    .join('.*');
+  return new RegExp(`^${escaped}$`, 'iu').test(value);
+}
+
+/**
+ * The winning account-level mapping target for a client-REQUESTED model, or
+ * `undefined` when the account defines no matching row.
+ *
+ * Precedence MIRRORS the gateway/upstream mapping table
+ * (`findGatewayModelMapping` in core): exact name → patterned wildcard
+ * (`claude-sonnet-*`) → `*` catch-all. An exact row with a blank target falls
+ * through to the wildcards; a patterned row with a blank target resolves to
+ * nothing (the catch-all is not consulted). Rows are declaration-ordered
+ * within a tier.
+ */
+export function resolveAccountModelMapping(
+  mappings: readonly AccountModelMappingRow[] | undefined,
+  requestedModel: string | undefined,
+): string | undefined {
+  if (!nonBlank(requestedModel)) return undefined;
+  const wanted = requestedModel.trim();
+  const rows = mappings ?? [];
+  const exact = rows.find(
+    (row) =>
+      nonBlank(row.source) &&
+      !row.source.includes('*') &&
+      row.source.trim().toLocaleLowerCase() === wanted.toLocaleLowerCase(),
+  );
+  if (exact && nonBlank(exact.target)) return exact.target.trim();
+  const patterned = rows.find(
+    (row) =>
+      nonBlank(row.source) &&
+      row.source.includes('*') &&
+      row.source.trim().replace(/\*/gu, '') !== '' &&
+      wildcardMatches(row.source.trim(), wanted),
+  );
+  if (patterned) return nonBlank(patterned.target) ? patterned.target.trim() : undefined;
+  const catchAll = rows.find(
+    (row) => nonBlank(row.source) && /^\*+$/u.test(row.source.trim()),
+  );
+  return catchAll && nonBlank(catchAll.target) ? catchAll.target.trim() : undefined;
+}

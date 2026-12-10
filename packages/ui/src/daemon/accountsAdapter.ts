@@ -329,6 +329,24 @@ export function createAccountsAdapter(): AgentAccountsApi {
       }
     },
 
+    async setAccountModelMappings(
+      providerId: SubscriptionProviderId,
+      accountId: string,
+      modelMappings: import('./types-accounts').AccountModelMappingView[] | undefined,
+    ): Promise<MutationResult> {
+      try {
+        // account-pool model routing: `null` clears the override (the pool's own
+        // mapping applies again); rows match the client's requested model.
+        await adminClient.post(
+          `/accounts/${encodeURIComponent(providerId)}/${encodeURIComponent(accountId)}/model-mappings`,
+          { modelMappings: modelMappings ?? null },
+        );
+        return { success: true };
+      } catch (err) {
+        return { success: false, message: err instanceof Error ? err.message : 'failed to set model mappings' };
+      }
+    },
+
     async setActive(providerId: SubscriptionProviderId, id: string): Promise<MutationResult> {
       try {
         await adminClient.put(`/accounts/${encodeURIComponent(providerId)}/active`, { id });
@@ -463,6 +481,8 @@ export function createAccountsAdapter(): AgentAccountsApi {
           marked: boolean;
           tier?: import('./types-accounts').AccountProbeRecord['tier'];
           model?: string;
+          status?: number;
+          message?: string;
         }>(
           `/accounts/${encodeURIComponent(providerId)}/${encodeURIComponent(accountId)}/test`,
         );
@@ -472,6 +492,8 @@ export function createAccountsAdapter(): AgentAccountsApi {
           marked: data.marked,
           tier: data.tier,
           model: data.model,
+          status: data.status,
+          message: data.message,
         };
       } catch (err) {
         return { success: false, message: err instanceof Error ? err.message : 'account test failed' };

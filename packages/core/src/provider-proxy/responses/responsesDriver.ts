@@ -101,6 +101,9 @@ export interface ResponsesCallPlan {
   readonly preferredAccountId?: string;
   readonly preferredAccountGroup?: string;
   readonly boundAccountFallbackPolicy?: RouteContext['boundAccountFallbackPolicy'];
+  /** The client's ORIGINAL requested model (pre route mapping) — matched
+   *  against the selected account's own `modelMappings` override. */
+  readonly requestedModel?: string;
   readonly chain: ResolvedTransformerChain;
   readonly transformerProvider: TransformerLLMProvider;
   readonly resolvedModel: string;
@@ -374,6 +377,7 @@ async function buildSubscriptionPlan(
     preferredAccountId: affinityAccountId ?? route.preferredAccountId,
     preferredAccountGroup: affinity ? undefined : route.preferredAccountGroup,
     boundAccountFallbackPolicy: affinity ? 'strict' : route.boundAccountFallbackPolicy,
+    requestedModel: route.requestedModel,
     chain,
     transformerProvider,
     resolvedModel,
@@ -552,6 +556,7 @@ async function applyPlanAuth(
     preferredAccountId: plan.preferredAccountId,
     preferredAccountGroup: plan.preferredAccountGroup,
     boundAccountFallbackPolicy: plan.boundAccountFallbackPolicy,
+    requestedModel: plan.requestedModel,
   }, plan.resolveModelUrl);
   const { headers, accountId, model: actualModel } = selected;
   if ((actualModel !== plan.resolvedModel || selected.configuredModel !== plan.resolvedModel) && plan.rebuildForModel) {

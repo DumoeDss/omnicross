@@ -34,11 +34,21 @@
  */
 
 import type { AccountTokensConfig } from '@omnicross/contracts/account-tokens-types';
-import type { SubscriptionProviderId } from '@omnicross/contracts/subscription-types';
+import type { OpenCodeGoTokenConfig, SubscriptionProviderId } from '@omnicross/contracts/subscription-types';
 import type { Logger } from '@omnicross/core';
 import type { AccountProbeConfig } from '@omnicross/core/outbound-api';
 import type { SubscriptionAccountHealth } from '@omnicross/core/pipeline/SubscriptionAccountHealth';
 import { fetchUpstream } from '@omnicross/core/pipeline/upstreamFetch';
+import {
+  getOpenCodeGoUserAgent,
+  OPENCODE_SESSION_HEADER,
+} from '@omnicross/core/provider-proxy/identity/openCodeGoHeaders';
+import {
+  buildOpenCodeGoUrl,
+  DEFAULT_OPENCODEGO_MODEL_MAP,
+  resolveOpenCodeGoHalf,
+  resolveOpenCodeGoShape,
+} from '@omnicross/subscriptions/opencodego/probe';
 
 import * as accountMulti from './ports/account-multi';
 import {
@@ -80,6 +90,35 @@ export interface AccountConnectionProbeOutcome {
   marked: boolean;
   tier: ProbeRecord['tier'];
   model?: string;
+  /** Upstream HTTP status when the test actually reached the upstream. */
+  status?: number;
+  /** Bounded, secret-free failure detail (the upstream's own message when the
+   *  body carried one) so the admin UI can explain a failed test. */
+  message?: string;
+}
+
+/** Bounded, secret-free failure summary from an upstream body (or the status). */
+function probeFailureMessage(status: number | null, bodyText: string): string {
+  const text = bodyText.trim();
+  if (text) {
+    try {
+      const parsed = JSON.parse(text) as {
+        error?: { message?: unknown; code?: unknown };
+        message?: unknown;
+      };
+      const message = parsed?.error?.message ?? parsed?.message;
+      if (typeof message === 'string' && message.trim()) return message.trim().slice(0, 300);
+      if (typeof parsed?.error?.code === 'string' && parsed.error.code !== '') {
+        return `upstream error ${parsed.error.code}`;
+      }
+    } catch {
+      // keep the raw slice
+    }
+    return text.slice(0, 300);
+  }
+  return status === null
+    ? 'request failed before a response (network/timeout)'
+    : `upstream returned HTTP ${status} with an empty body`;
 }
 
 /** Per-account probe history for the authed admin surface (names account ids). */
@@ -289,6 +328,7 @@ export class AccountHealthProbeScheduler implements AccountProbeHistoryReader {
     providerId: SubscriptionProviderId,
     accountId: string,
   ): Promise<AccountConnectionProbeOutcome> {
+    if (providerId === 'opencodego') return this.probeOpenCodeGoGeneration(accountId);
     if (providerId !== 'codex') return this.probeAccount(providerId, accountId);
 
     const now = this.now();
@@ -346,6 +386,173 @@ export class AccountHealthProbeScheduler implements AccountProbeHistoryReader {
       tier: 'generation',
       model: CODEX_GENERATION_PROBE_MODEL,
     };
+  }
+
+  /**
+   * OpenCodeGo manual connection test — a REAL, minimal model request (the
+   * codex-generation parity). The old local-tier probe only asserted that an
+   * API key exists, so an expired/plan-less key still "passed". This sends ONE
+   * completion for the account's EFFECTIVE `default` model (its own
+   * `modelMap.default`, else the pool-level config, else the built-in default)
+   * on the model's own half + wire, with the opencode.ai egress identity
+   * (`user-agent` + `x-opencode-session`, the upstream rejects session-less
+   * requests). Never scheduled — sweeps keep the free local tier.
+   *
+   * SAFE tracker mapping (same discipline as `probeAccount`): 401/403 mark;
+   * 2xx clears the transient mark; every other status / thrown request is
+   * history-only. The upstream's bounded error message rides back to the admin
+   * UI so "test failed" is actionable.
+   */
+  private async probeOpenCodeGoGeneration(accountId: string): Promise<AccountConnectionProbeOutcome> {
+    const now = this.now();
+    let token: string | null = null;
+    let config: OpenCodeGoTokenConfig | undefined;
+    try {
+      token = await this.store.getAccessTokenForAccount('opencodego', accountId);
+      const full = await this.store.getFullConfig();
+      const entry = (full.opencodegoAccounts ?? []).find((account) => account.id === accountId);
+      // The account's own config (model map / host overrides) wins; an account
+      // without one inherits the pool-level block — the same fallback the relay's
+      // scenario mapper applies.
+      config = (entry?.tokens as OpenCodeGoTokenConfig | undefined) ?? full.opencodego;
+    } catch {
+      // A thrown local read is inconclusive — history only, never a mark.
+      this.record('opencodego', accountId, { ts: now, ok: false, status: null, tier: 'local' });
+      return { ok: false, marked: false, tier: 'local', message: 'could not read the stored credential' };
+    }
+    if (!token) {
+      this.health.recordUpstreamOutcome('opencodego', accountId, { status: 401, now });
+      this.record('opencodego', accountId, { ts: now, ok: false, status: 401, tier: 'local' });
+      return { ok: false, marked: true, tier: 'local', message: 'account has no API key' };
+    }
+
+    let model =
+      config?.modelMap?.default?.modelId ??
+      DEFAULT_OPENCODEGO_MODEL_MAP.default.modelId;
+    const half = resolveOpenCodeGoHalf(model, config);
+    const override = half === 'zen' ? config?.zenBaseUrl : config?.baseUrl;
+
+    const startedAt = this.now();
+    let attempt = await this.sendOpenCodeGoProbe(accountId, token, half, override, model);
+    // A 400/404 is a MODEL/wire rejection, not an auth failure — the configured
+    // default map may name a model the account's plan does not include (the
+    // built-in default is a moving target). Fall back ONCE to a live chat model
+    // from the same half so a valid key is not reported as a dead account; the
+    // final status/message still come from the real upstream round-trip.
+    if (attempt.status === 400 || attempt.status === 404) {
+      const available = await this.listOpenCodeGoChatModels(half, override, token);
+      const alt = available.find((id) => resolveOpenCodeGoShape({ provider: half, modelId: id }) === 'chat');
+      if (alt && alt !== model) {
+        model = alt;
+        attempt = await this.sendOpenCodeGoProbe(accountId, token, half, override, model);
+      }
+    }
+
+    const latencyMs = this.now() - startedAt;
+    const { status, bodyText } = attempt;
+    const ok = status !== null && status >= 200 && status < 300;
+    const marked = this.applyOutcome('opencodego', accountId, status, bodyText || undefined, now);
+    this.record('opencodego', accountId, { ts: now, ok, status, latencyMs, tier: 'generation' });
+    if (ok) return { ok, marked, tier: 'generation', model, status: status ?? undefined };
+    return {
+      ok: false,
+      marked,
+      tier: 'generation',
+      model,
+      status: status ?? undefined,
+      message: probeFailureMessage(status, bodyText),
+    };
+  }
+
+  /** One minimal completion for `model` on its native half + wire. */
+  private async sendOpenCodeGoProbe(
+    accountId: string,
+    token: string,
+    half: 'go' | 'zen',
+    override: string | undefined,
+    model: string,
+  ): Promise<{ status: number | null; bodyText: string }> {
+    const shape = resolveOpenCodeGoShape({ provider: half, modelId: model });
+    const baseUrl = buildOpenCodeGoUrl(half, shape, override);
+    const url = shape === 'gemini' ? `${baseUrl}${model}:generateContent` : baseUrl;
+    const headers: Record<string, string> = {
+      'content-type': 'application/json',
+      Authorization: `Bearer ${token}`,
+      // opencode.ai egress identity (the relay's own discipline): the upstream
+      // rejects a request with neither a caller session nor this hint.
+      'user-agent': getOpenCodeGoUserAgent(),
+      [OPENCODE_SESSION_HEADER]: 'omnicross-account-probe',
+    };
+    let payload: Record<string, unknown>;
+    switch (shape) {
+      case 'anthropic':
+        headers['x-api-key'] = token;
+        headers['anthropic-version'] = '2023-06-01';
+        payload = { model, max_tokens: 1, messages: [{ role: 'user', content: 'ping' }] };
+        break;
+      case 'responses':
+        payload = { model, max_output_tokens: 1, stream: false, input: 'ping' };
+        break;
+      case 'gemini':
+        payload = {
+          contents: [{ role: 'user', parts: [{ text: 'ping' }] }],
+          generationConfig: { maxOutputTokens: 1 },
+        };
+        break;
+      case 'chat':
+      default:
+        payload = { model, max_tokens: 1, stream: false, messages: [{ role: 'user', content: 'ping' }] };
+    }
+    try {
+      const res = await this.fetchImpl(
+        url,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(this.config.timeoutMs),
+        },
+        { providerId: 'opencodego', accountId },
+      );
+      return { status: res.status, bodyText: await this.readBounded(res) };
+    } catch {
+      // Thrown / timeout — NOT the account's fault; history-only.
+      return { status: null, bodyText: '' };
+    }
+  }
+
+  /** The live chat-capable model ids of one half (free authed GET). */
+  private async listOpenCodeGoChatModels(
+    half: 'go' | 'zen',
+    override: string | undefined,
+    token: string,
+  ): Promise<string[]> {
+    const modelsUrl = buildOpenCodeGoUrl(half, 'chat', override).replace(
+      /\/chat\/completions$/,
+      '/models',
+    );
+    try {
+      const res = await this.fetchImpl(
+        modelsUrl,
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'user-agent': getOpenCodeGoUserAgent(),
+            [OPENCODE_SESSION_HEADER]: 'omnicross-account-probe',
+          },
+          signal: AbortSignal.timeout(this.config.timeoutMs),
+        },
+        { providerId: 'opencodego' },
+      );
+      if (!res.ok) return [];
+      const parsed = (await res.json()) as { data?: Array<{ id?: unknown; type?: unknown }> };
+      return (parsed.data ?? [])
+        .filter((row) => typeof row.id === 'string' && (row.type ?? 'chat') === 'chat')
+        .map((row) => row.id as string);
+    } catch {
+      return [];
+    }
   }
 
   /** Per-account rolling history for the authed admin surface (design D5). */

@@ -38,7 +38,9 @@ import { loadConfig, type DaemonProviderConfig } from '../config';
 
 /** Defaults for pools whose preferred model is not the first catalog entry. */
 const DEFAULT_MAPPING_TARGETS: Record<string, string> = {
-  opencodego: 'deepseek-flash',
+  // A CURRENT Go-plan model id (the old `deepseek-flash` alias is no longer
+  // served; provisioning it as the default target guaranteed a 400).
+  opencodego: 'deepseek-v4.1-flash',
   codex: 'gpt-6-astra',
   claude: 'claude-sonnet-5',
 };

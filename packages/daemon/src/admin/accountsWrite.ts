@@ -16,6 +16,7 @@
  */
 
 import type {
+  AccountModelMapping,
   ClaudeTokenConfig,
   CodexTokenConfig,
   GeminiTokenConfig,
@@ -84,6 +85,14 @@ export interface SubscriptionTokenWriter {
     providerId: SubscriptionProviderId,
     id: string,
     supportedModels: string[] | Record<string, string> | undefined,
+  ): Promise<{ ok: boolean }>;
+  /** Set (or CLEAR, with `undefined`) one account's per-account MODEL MAPPING
+   *  override (account-pool model routing). Secret-free (model ids/patterns
+   *  only). Rejects an unknown id. */
+  setAccountModelMappings(
+    providerId: SubscriptionProviderId,
+    id: string,
+    modelMappings: AccountModelMapping[] | undefined,
   ): Promise<{ ok: boolean }>;
   listSanitizedAccounts(): Promise<Record<string, SubscriptionAccountSanitized[]>>;
   // Active-account OAuth token refresh (oauth design D4). Each returns an HONEST
@@ -406,6 +415,35 @@ export function validateSupportedModelsBody(
     return { ok: true, value: Object.fromEntries(entries) as Record<string, string> };
   }
   return { ok: false };
+}
+
+/**
+ * Validate a `modelMappings` wire value (account-pool model routing, admin
+ * write). Accepts: `null`/absent → CLEAR (`undefined`); a NON-EMPTY array
+ * (≤100 rows) of `{ source, target }` objects whose values are non-blank
+ * strings (trimmed on the way in). The same shape as the gateway/upstream
+ * mapping rows — `source` is an exact id, a `*`-wildcard pattern, or `*`.
+ * Rejects (→ `{ ok: false }` → 400) a non-array, an empty array, a bad row, or
+ * an over-long table. Model ids are NOT token material; nothing is echoed.
+ */
+export function validateAccountModelMappingsBody(
+  raw: unknown,
+): { ok: true; value: AccountModelMapping[] | undefined } | { ok: false } {
+  if (raw === null || raw === undefined) return { ok: true, value: undefined };
+  if (!Array.isArray(raw)) return { ok: false };
+  if (raw.length === 0) return { ok: false };
+  if (raw.length > 100) return { ok: false };
+  const rows: AccountModelMapping[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return { ok: false };
+    const row = entry as Record<string, unknown>;
+    const source = typeof row['source'] === 'string' ? row['source'].trim() : '';
+    const target = typeof row['target'] === 'string' ? row['target'].trim() : '';
+    if (!source || !target) return { ok: false };
+    if (source.length > 200 || target.length > 200) return { ok: false };
+    rows.push({ source, target });
+  }
+  return { ok: true, value: rows };
 }
 
 // ── Status-only response projection ───────────────────────────────────────────

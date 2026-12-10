@@ -720,6 +720,13 @@ export interface AgentAccountsApi {
     accountId: string,
     supportedModels: string[] | Record<string, string> | undefined,
   ): Promise<MutationResult>;
+  /** Set (or CLEAR, with `undefined`) one account's model mapping override
+   *  (account-pool model routing) — `{ source, target }` rows. Secret-free. */
+  setAccountModelMappings(
+    providerId: SubscriptionProviderId,
+    accountId: string,
+    modelMappings: import('./types-accounts').AccountModelMappingView[] | undefined,
+  ): Promise<MutationResult>;
   /** Refresh the ACTIVE account's OAuth token (claude/codex/gemini only). */
   refreshProvider(providerId: SubscriptionProviderId): Promise<RefreshResult>;
   clearProvider(providerId: SubscriptionProviderId): Promise<MutationResult>;

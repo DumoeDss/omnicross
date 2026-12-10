@@ -25,6 +25,7 @@ import {
 import { collectMatchText, deriveSubscriptionSessionKey } from '@omnicross/core/provider-proxy/matchText';
 import { serializeError } from '@omnicross/core/serializeError';
 import { maybeAntigravityFailoverUrl } from '@omnicross/core/transformer/transformers/antigravityFailover';
+import { StreamConversionError } from '@omnicross/core/transformer/transformers/AnthropicOpenAIToAnthropicStream';
 import type { TransformerChainExecutor } from '@omnicross/core/transformer/TransformerChainExecutor';
 import type { TransformerService } from '@omnicross/core/transformer/TransformerService';
 import type {
@@ -181,6 +182,9 @@ export class SubscriptionDispatcher {
       const authHints: AuthApplyHints = {
         upstreamUrl,
         resolvedModel: currentModel,
+        // The client's ORIGINAL model (pre scenario mapping) — feeds the
+        // per-account model-mapping override (account-pool model routing).
+        requestedModel: req.sdkModel,
         sessionKey,
         reportSelection: (accountId, _isActive, remappedModel) => {
           usedAccountId = accountId;
@@ -283,6 +287,10 @@ export class SubscriptionDispatcher {
         await this.hooks.writeProxyResponse(req.res, finalResponse, req.isStream, req.reqId);
         return;
       } catch (err) {
+        // A deterministic RESPONSE-CONVERSION failure is not a model outage —
+        // advancing the fallback chain would bill extra requests and mask the
+        // real cause behind the last model's error. Surface it directly.
+        if (err instanceof StreamConversionError) throw err;
         const handled = await this.maybeRetryAfterError(err, headers, req, currentModel, sessionKey, upstreamUrl);
         if (handled.retryOnce) {
           try {

@@ -19,6 +19,7 @@ import {
   getAnthropicPingHeartbeatMs,
   setAnthropicPingHeartbeatMs,
   stopReasonContentFilterCount,
+  StreamConversionError,
 } from '../transformers/AnthropicOpenAIToAnthropicStream';
 import { convertAnthropicStreamToOpenAI } from '../transformers/AnthropicAnthropicToOpenAIStream';
 import { transformAnthropicRequestToUnified } from '../transformers/AnthropicConversion';
@@ -596,6 +597,43 @@ describe('validated SSE wire boundaries', () => {
     }] }));
     src.close();
     await expect(drain(convertOpenAIStreamToAnthropic(src.stream))).rejects.toThrow('tool_call.function.arguments');
+  });
+
+  it('tolerates the `tool_calls: null` provider variant (a no-op delta)', async () => {
+    const src = makeSource();
+    src.send(openaiChunk({ choices: [{ delta: { content: 'hi', tool_calls: null }, finish_reason: null }] }));
+    src.send(openaiChunk({ choices: [{ delta: { tool_calls: null }, finish_reason: 'stop' }] }));
+    src.close();
+    const text = await drain(convertOpenAIStreamToAnthropic(src.stream));
+    expect(dataEvents(text).some((event) => event['type'] === 'message_stop')).toBe(true);
+    expect(text).not.toContain('tool_use');
+  });
+
+  it('normalizes a single bare tool-call OBJECT into one Anthropic tool_use block', async () => {
+    const src = makeSource();
+    src.send(openaiChunk({ choices: [{ delta: {
+      tool_calls: { index: 0, id: 'call_1', function: { name: 'weather', arguments: '{"city":"A"}' } },
+    }, finish_reason: null }] }));
+    src.send(openaiChunk({ choices: [{ delta: {}, finish_reason: 'tool_calls' }] }));
+    src.close();
+    const text = await drain(convertOpenAIStreamToAnthropic(src.stream));
+    const start = dataEvents(text).find((event) => event['type'] === 'content_block_start') as {
+      content_block: { type: string; id: string; name: string };
+    };
+    expect(start.content_block).toMatchObject({ type: 'tool_use', id: 'call_1', name: 'weather' });
+    const argumentDelta = dataEvents(text).find((event) => event['type'] === 'content_block_delta') as {
+      delta: { type: string; partial_json: string };
+    };
+    expect(argumentDelta.delta).toEqual({ type: 'input_json_delta', partial_json: '{"city":"A"}' });
+  });
+
+  it('tags an unusable tool_calls value as StreamConversionError, naming the offending shape', async () => {
+    const src = makeSource();
+    src.send(openaiChunk({ choices: [{ delta: { tool_calls: 'nope' }, finish_reason: null }] }));
+    src.close();
+    const caught = await drain(convertOpenAIStreamToAnthropic(src.stream)).catch((error: unknown) => error);
+    expect(caught).toBeInstanceOf(StreamConversionError);
+    expect((caught as Error).message).toMatch(/tool_calls: expected array or object, got string/);
   });
 
   it('accepts nullable Chat usage details and content on a finished response', async () => {

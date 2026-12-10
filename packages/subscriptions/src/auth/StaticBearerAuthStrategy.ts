@@ -18,6 +18,7 @@ import {
 
 import type { SubscriptionCredentialStore } from '../ports/credential-store';
 import { resolveSelectedToken } from '../scheduler/accountSelection';
+import { resolveAccountModelMapping } from '../scheduler/accountModelMap';
 import type { SubscriptionAccountSelector } from '../scheduler/SubscriptionAccountSelector';
 
 import type { AuthApplyHints, AuthStrategy } from './AuthStrategy';
@@ -69,9 +70,20 @@ export class StaticBearerAuthStrategy implements AuthStrategy {
         health: this.health,
         reportSelection: hints?.reportSelection,
         resolvedModel: hints?.resolvedModel,
+        requestedModel: hints?.requestedModel,
         preferredAccountId: hints?.preferredAccountId,
         preferredAccountGroup: hints?.preferredAccountGroup,
         boundAccountFallbackPolicy: hints?.boundAccountFallbackPolicy,
+        // Account-pool model routing: an account's own `modelMappings` rows
+        // override the pool-level mapping for requests THIS account serves.
+        // Matched against the client's requested model (falling back to the
+        // resolved model); no matching row ⇒ the pool mapping stands unchanged.
+        resolveAccountModel: (entry, requestedModel, logicalModel) => {
+          if (!entry) return undefined;
+          const rows = entry.modelMappings;
+          if (!rows || rows.length === 0) return undefined;
+          return resolveAccountModelMapping(rows, requestedModel ?? logicalModel);
+        },
       },
     );
     if (!key) {

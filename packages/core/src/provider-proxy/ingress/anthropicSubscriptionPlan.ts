@@ -35,6 +35,7 @@ import { getGeminiCodeAssistResolver } from '../../ports/gemini-code-assist-reso
 import type { AccountRouteActivityRecord } from '../../pipeline/AccountRouteActivity';
 import { fetchUpstream, type AccountRouteActivityContext } from '../../pipeline/upstreamFetch';
 import { maybeAntigravityFailoverUrl } from '../../transformer/transformers/antigravityFailover';
+import { StreamConversionError } from '../../transformer/transformers/AnthropicOpenAIToAnthropicStream';
 
 import { resolveModelRedirect } from '@omnicross/contracts/canonical-models';
 import type { LLMProvider } from '@omnicross/contracts/llm-config';
@@ -561,6 +562,7 @@ async function selectAnthropicAttempt(
   const selected = await applyModelSelection(plan.auth, {
     upstreamUrl: plan.upstreamUrl,
     model: plan.resolvedModel,
+    requestedModel: context?.route.requestedModel,
     sessionKey: plan.sessionKey,
     callerOpenCodeSession,
     preferredAccountId: plan.preferredAccountId,
@@ -985,6 +987,12 @@ async function runSubscriptionAttemptOutcome(
     // Invalid client content is not a model outage and must not advance fallback.
     if (error instanceof DocumentNotSupportedError || error instanceof UnsupportedContentBlockError
       || error instanceof OpenAIOperationError) throw error;
+    // A deterministic RESPONSE-CONVERSION failure (the upstream answered 2xx but
+    // its body could not be converted) is not a model outage either: re-sending
+    // on another model cannot fix a parser problem, bills extra requests, and
+    // masks the real cause behind the LAST model's error. Surface it directly;
+    // the breaker is not touched because the caller never records this attempt.
+    if (error instanceof StreamConversionError) throw error;
     return { kind: 'thrown', error };
   }
 }

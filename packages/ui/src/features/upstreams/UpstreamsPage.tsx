@@ -705,6 +705,7 @@ export function UpstreamsPage({ route, onNavigate }: UpstreamsPageProps) {
                       onPatch={(patch) => accountsApi.patchAccount(selectedResource.account.providerId, selectedResource.account.id, patch)}
                       onSetProxy={(proxy) => accountsApi.setAccountProxy(selectedResource.account.providerId, selectedResource.account.id, proxy)}
                       onSetSupportedModels={(models) => accountsApi.setAccountSupportedModels(selectedResource.account.providerId, selectedResource.account.id, models)}
+                      onSetModelMappings={(mappings) => accountsApi.setAccountModelMappings(selectedResource.account.providerId, selectedResource.account.id, mappings)}
                       onTest={() => accountsApi.testAccount(selectedResource.account.providerId, selectedResource.account.id)}
                       onLoadEvents={() => accountsApi.listAccountEvents(selectedResource.account.providerId, selectedResource.account.id)}
                       onRefreshAllowance={

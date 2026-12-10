@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 
 import type {
   AccountClientIdentity,
+  AccountModelMapping,
   AccountTokensConfig,
   AntigravityTokenConfig,
   ClaudeTokenConfig,
@@ -363,6 +364,10 @@ export function sanitizeAccounts(
       // Per-account model support / remap (subscription-account-model-map): model
       // ids are not token material → carried through verbatim for the editor.
       supportedModels: a.supportedModels,
+      // Per-account model mapping override (account-pool model routing): the rows
+      // are secret-free model ids/patterns, carried through for the editor. A
+      // defensive copy keeps callers from mutating the persisted config.
+      modelMappings: a.modelMappings ? a.modelMappings.map((row) => ({ ...row })) : undefined,
     };
   });
 }
@@ -541,6 +546,35 @@ export function setAccountSupportedModels(
         return rest;
       }
       return { ...a, supportedModels };
+    }),
+  );
+  return { ok: true };
+}
+
+/**
+ * Set (or CLEAR, with `undefined`) one account's model mapping override
+ * (account-pool model routing). Entry-metadata only (model ids are not token
+ * material) — the token mirror is unaffected, so no `deriveMirror`. Rejects an
+ * unknown id.
+ */
+export function setAccountModelMappings(
+  config: AccountTokensConfig,
+  p: DaemonProvider,
+  id: string,
+  modelMappings: AccountModelMapping[] | undefined,
+): { ok: boolean } {
+  const accounts = getAccounts(config, p);
+  if (!accounts.some((a) => a.id === id)) return { ok: false };
+  setAccounts(
+    config,
+    p,
+    accounts.map((a) => {
+      if (a.id !== id) return a;
+      if (modelMappings === undefined) {
+        const { modelMappings: _drop, ...rest } = a;
+        return rest;
+      }
+      return { ...a, modelMappings };
     }),
   );
   return { ok: true };

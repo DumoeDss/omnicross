@@ -22,6 +22,7 @@ import type {
   AccountBatchInput,
   AccountConnectionTestResult,
   AccountManagementPatch,
+  AccountModelMappingView,
   AccountProbeRecord,
   AccountsListResponse,
   AccountTokenInput,
@@ -132,6 +133,13 @@ export interface UseAccountsResult {
     providerId: SubscriptionProviderId,
     accountId: string,
     supportedModels: string[] | Record<string, string> | undefined,
+  ) => Promise<{ success: boolean; message?: string }>;
+  /** Set (or clear, with `undefined`) one account's model mapping override
+   *  (account-pool model routing) — `{ source, target }` rows. */
+  setAccountModelMappings: (
+    providerId: SubscriptionProviderId,
+    accountId: string,
+    modelMappings: AccountModelMappingView[] | undefined,
   ) => Promise<{ success: boolean; message?: string }>;
   /** Refresh the active account's OAuth token. Returns the honest daemon outcome. */
   refreshProvider: (providerId: SubscriptionProviderId) => Promise<RefreshResult>;
@@ -417,6 +425,29 @@ export function useAccounts(): UseAccountsResult {
       setError(null);
       try {
         const result = await agent.accounts.setAccountSupportedModels(providerId, accountId, supportedModels);
+        if (!result.success) {
+          setError(result.message ?? 'request failed');
+          return { success: false, message: result.message };
+        }
+        await refresh();
+        return { success: true };
+      } finally {
+        setBusy(false);
+      }
+    },
+    [refresh],
+  );
+
+  const setAccountModelMappings = useCallback(
+    async (
+      providerId: SubscriptionProviderId,
+      accountId: string,
+      modelMappings: AccountModelMappingView[] | undefined,
+    ) => {
+      setBusy(true);
+      setError(null);
+      try {
+        const result = await agent.accounts.setAccountModelMappings(providerId, accountId, modelMappings);
         if (!result.success) {
           setError(result.message ?? 'request failed');
           return { success: false, message: result.message };
@@ -805,6 +836,7 @@ export function useAccounts(): UseAccountsResult {
     setAccountPriority,
     setAccountProxy,
     setAccountSupportedModels,
+    setAccountModelMappings,
     refreshProvider,
     clearProvider,
     startOAuth,

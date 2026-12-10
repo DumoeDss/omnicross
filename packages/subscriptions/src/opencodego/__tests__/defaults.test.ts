@@ -1,73 +1,62 @@
 /**
- * Defaults tests for the built-in OpenCodeGo model map + fallback chain.
- * Covers the `complex` → `glm-5.2` choice, the dormant
- * `background` scenario, and every aligned fallback list.
+ * Defaults tests for the built-in OpenCodeGo scenario model map.
+ *
+ * CURRENT-PLAN DISCIPLINE: every built-in id must be a model the live Go plan
+ * serves. The previous table (kimi-k2.6 / minimax-m2.5 / glm-5 / qwen3.6-plus)
+ * predates the plan's model refresh and made the scenario router send dead ids
+ * (`400 Model … isn't included in OpenCode Go`).
+ *
+ * There is NO built-in fallback chain: model fallback is operator opt-in via
+ * `OpenCodeGoTokenConfig.fallbacks` (see FallbackChain.test cases below).
  */
 
 import { describe, expect, it } from 'vitest';
 
-import {
-  DEFAULT_OPENCODEGO_FALLBACKS,
-  DEFAULT_OPENCODEGO_MODEL_MAP,
-} from '../defaults';
+import { DEFAULT_OPENCODEGO_MODEL_MAP } from '../defaults';
 import { nextFallbackEntry } from '../FallbackChain';
 
 describe('DEFAULT_OPENCODEGO_MODEL_MAP', () => {
-  it('maps complex to glm-5.2 (glm-5.1 deprecated upstream; D4 fix was mimo-v2-pro)', () => {
-    expect(DEFAULT_OPENCODEGO_MODEL_MAP.complex.modelId).toBe('glm-5.2');
+  it('maps complex to the current Go-plan GLM flagship (glm-5.4)', () => {
+    expect(DEFAULT_OPENCODEGO_MODEL_MAP.complex.modelId).toBe('glm-5.4');
   });
 
-  it('maps background to qwen3.5-plus with the configured temperature/maxTokens', () => {
+  it('maps background to qwen3.8-flash with the configured temperature/maxTokens', () => {
     const bg = DEFAULT_OPENCODEGO_MODEL_MAP.background;
-    expect(bg.modelId).toBe('qwen3.5-plus');
+    expect(bg.modelId).toBe('qwen3.8-flash');
     expect(bg.temperature).toBe(0.5);
     expect(bg.maxTokens).toBe(2048);
   });
 
   it('keeps the expected primary model defaults', () => {
-    expect(DEFAULT_OPENCODEGO_MODEL_MAP.default.modelId).toBe('kimi-k2.6');
-    expect(DEFAULT_OPENCODEGO_MODEL_MAP.long_context.modelId).toBe('minimax-m2.5');
-    expect(DEFAULT_OPENCODEGO_MODEL_MAP.think.modelId).toBe('glm-5');
-    expect(DEFAULT_OPENCODEGO_MODEL_MAP.fast.modelId).toBe('qwen3.6-plus');
+    expect(DEFAULT_OPENCODEGO_MODEL_MAP.default.modelId).toBe('deepseek-v4.1-flash');
+    expect(DEFAULT_OPENCODEGO_MODEL_MAP.long_context.modelId).toBe('minimax-m4');
+    expect(DEFAULT_OPENCODEGO_MODEL_MAP.think.modelId).toBe('kimi-k3.1-pro');
+    expect(DEFAULT_OPENCODEGO_MODEL_MAP.fast.modelId).toBe('glm-5.3-flash');
+  });
+
+  it('never names a stale pre-refresh id anywhere in the built-in map', () => {
+    const stale = ['kimi-k2.6', 'kimi-k2.7-code', 'minimax-m2.5', 'minimax-m2.7', 'glm-5', 'glm-5.2', 'qwen3.5-plus', 'qwen3.6-plus', 'mimo-v2-pro', 'deepseek-flash', 'deepseek-v4-flash'];
+    const all = Object.values(DEFAULT_OPENCODEGO_MODEL_MAP).map((entry) => entry.modelId);
+    expect(all.filter((id) => stale.includes(id))).toEqual([]);
   });
 });
 
-describe('DEFAULT_OPENCODEGO_FALLBACKS — full parity with config.example.json', () => {
-  const ids = (scenario: keyof typeof DEFAULT_OPENCODEGO_FALLBACKS): string[] =>
-    DEFAULT_OPENCODEGO_FALLBACKS[scenario].map((e) => e.modelId);
-
-  it('default → [mimo-v2-pro, qwen3.6-plus]', () => {
-    expect(ids('default')).toEqual(['mimo-v2-pro', 'qwen3.6-plus']);
+describe('nextFallbackEntry — model fallback is OPT-IN ONLY', () => {
+  it('returns null with no configured fallbacks (no built-in chain)', () => {
+    expect(nextFallbackEntry('default', [], undefined)).toBeNull();
+    expect(nextFallbackEntry('background', [], { authMethod: 'manual', status: 'configured' })).toBeNull();
   });
 
-  it('long_context → [minimax-m2.7, kimi-k2.6]', () => {
-    expect(ids('long_context')).toEqual(['minimax-m2.7', 'kimi-k2.6']);
-  });
-
-  it('think → [kimi-k2.6, mimo-v2-pro]', () => {
-    expect(ids('think')).toEqual(['kimi-k2.6', 'mimo-v2-pro']);
-  });
-
-  it('complex → [glm-5, kimi-k2.6]', () => {
-    expect(ids('complex')).toEqual(['glm-5', 'kimi-k2.6']);
-  });
-
-  it('fast → [qwen3.5-plus, minimax-m2.5]', () => {
-    expect(ids('fast')).toEqual(['qwen3.5-plus', 'minimax-m2.5']);
-  });
-
-  it('background → [qwen3.6-plus, minimax-m2.5] (DORMANT)', () => {
-    expect(ids('background')).toEqual(['qwen3.6-plus', 'minimax-m2.5']);
-  });
-});
-
-describe('nextFallbackEntry walks the background list', () => {
-  it('qwen3.6-plus → minimax-m2.5 → null', () => {
-    const first = nextFallbackEntry('background', [], undefined);
-    expect(first?.modelId).toBe('qwen3.6-plus');
-    const second = nextFallbackEntry('background', ['qwen3.6-plus'], undefined);
-    expect(second?.modelId).toBe('minimax-m2.5');
-    const exhausted = nextFallbackEntry('background', ['qwen3.6-plus', 'minimax-m2.5'], undefined);
-    expect(exhausted).toBeNull();
+  it('walks ONLY the operator-configured per-scenario list', () => {
+    const config = {
+      authMethod: 'manual' as const,
+      status: 'configured' as const,
+      fallbacks: { background: [{ modelId: 'qwen3.8-flash' }, { modelId: 'deepseek-v4.1-flash' }] },
+    };
+    expect(nextFallbackEntry('background', [], config)?.modelId).toBe('qwen3.8-flash');
+    expect(nextFallbackEntry('background', ['qwen3.8-flash'], config)?.modelId).toBe('deepseek-v4.1-flash');
+    expect(nextFallbackEntry('background', ['qwen3.8-flash', 'deepseek-v4.1-flash'], config)).toBeNull();
+    // A scenario without a configured list stays null even when another one has one.
+    expect(nextFallbackEntry('default', [], config)).toBeNull();
   });
 });

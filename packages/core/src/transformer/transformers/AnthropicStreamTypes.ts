@@ -28,7 +28,7 @@ interface ThinkingDelta {
   data?: string;
 }
 
-interface ChatToolDelta {
+export interface ChatToolDelta {
   index?: number;
   id?: string;
   function?: { name?: string; arguments?: string };
@@ -40,7 +40,10 @@ interface ChatDelta {
   reasoning_content?: string | null;
   thinking?: ThinkingDelta | string;
   images?: unknown[];
-  tool_calls?: ChatToolDelta[];
+  /** OpenAI's array form is canonical, but real gateways also emit `null`
+   *  (meaning "no calls") and occasionally a SINGLE bare tool-call object. The
+   *  converter normalizes the latter two instead of killing the whole stream. */
+  tool_calls?: ChatToolDelta[] | ChatToolDelta | null;
   extra_content?: unknown;
 }
 
@@ -91,9 +94,20 @@ export function assertAnthropicChatStreamChunk(value: unknown): asserts value is
       if (delta.thinking.index !== undefined && typeof delta.thinking.index !== 'number') throw new Error('Invalid stream thinking.index');
       if (delta.thinking.done !== undefined && typeof delta.thinking.done !== 'boolean') throw new Error('Invalid stream thinking.done');
     }
-    if (delta.tool_calls === undefined) continue;
-    if (!Array.isArray(delta.tool_calls)) throw new Error('Invalid stream tool_calls');
-    for (const tool of delta.tool_calls) {
+    // `null` (and a bare single-call object) is a tolerated provider variant, not
+    // a protocol error — see ChatDelta.tool_calls. Only a genuinely unusable
+    // value (string/number/boolean) kills the stream, and the message names the
+    // offending shape so a future log pinpoints it immediately.
+    if (delta.tool_calls === undefined || delta.tool_calls === null) continue;
+    const toolCalls: unknown[] = Array.isArray(delta.tool_calls)
+      ? delta.tool_calls
+      : typeof delta.tool_calls === 'object'
+        ? [delta.tool_calls]
+        : [];
+    if (toolCalls.length === 0) {
+      throw new Error(`Invalid stream tool_calls: expected array or object, got ${typeof delta.tool_calls}`);
+    }
+    for (const tool of toolCalls) {
       record(tool, 'tool_call');
       optionalString(tool.id, 'tool_call.id');
       if (tool.index !== undefined && typeof tool.index !== 'number') throw new Error('Invalid stream tool_call.index');

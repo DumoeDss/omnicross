@@ -64,6 +64,25 @@ export interface SelectionHealthContext {
    *  (subscription-account-model-map) — the relay rewrites `body.model` to it. */
   reportSelection?: (accountId: string, isActive: boolean, remappedModel?: string) => void;
   /**
+   * The client's REQUESTED model (pre-gateway-mapping), matched against a
+   * selected account's own `modelMappings` override (account-pool model routing).
+   * Absent ⇒ `resolvedModel` is used as the match source.
+   */
+  requestedModel?: string;
+  /**
+   * Per-account model mapping override resolver (account-pool model routing).
+   * Receives the selected account's stored ENTRY + the requested/logical models;
+   * a non-undefined return REPLACES the `supportedModels` remap for this request
+   * and is reported to the relay as the actual upstream model (the relay then
+   * rewrites `body.model` and re-resolves the upstream URL/shape). Implemented by
+   * the strategy that owns the account shape; absent ⇒ no override.
+   */
+  resolveAccountModel?: (
+    entry: SubscriptionAccountEntry<unknown> | undefined,
+    requestedModel: string | undefined,
+    logicalModel: string | undefined,
+  ) => string | undefined;
+  /**
    * Per-request preferred account id (provider/subscription duality). When set,
    * strict selection is the default; only the explicit pool policy permits
    * fallback. Absent bindings retain pool auto-scheduling.
@@ -144,6 +163,30 @@ function hasUsableToken(token: string | null): token is string {
 }
 
 /**
+ * The remapped model to REPORT for one selected account: the account's own
+ * model-mapping override (account-pool model routing) WINS over its
+ * `supportedModels` remap (subscription-account-model-map). An override that
+ * maps to the same logical model reports nothing — the outbound body stays
+ * byte-identical.
+ */
+function effectiveRemapFor(
+  ctx: SelectionHealthContext,
+  entriesById: Map<string, SubscriptionAccountEntry<unknown>>,
+  supportedModelsById: Map<string, SupportedModels | undefined>,
+  accountId: string,
+): string | undefined {
+  const override = ctx.resolveAccountModel?.(
+    entriesById.get(accountId),
+    ctx.requestedModel,
+    ctx.resolvedModel,
+  );
+  if (override !== undefined) {
+    return override === ctx.resolvedModel ? undefined : override;
+  }
+  return remapReportForAccount(supportedModelsById.get(accountId), ctx.resolvedModel);
+}
+
+/**
  * Resolve a bound account without consulting another account. This path is
  * intentionally separate from the pool selector: the selector's historical
  * single-account degraded behavior is correct for pools but would violate a
@@ -167,8 +210,9 @@ async function resolveStrictPreferredToken(
   let accounts: SchedulableAccount[];
   let activeAccountId: string | undefined;
   let supportedModelsById: Map<string, SupportedModels | undefined>;
+  let entriesById: Map<string, SubscriptionAccountEntry<unknown>>;
   try {
-    ({ accounts, activeAccountId, supportedModelsById } = readSchedulableAccounts(config, providerId));
+    ({ accounts, activeAccountId, supportedModelsById, entriesById } = readSchedulableAccounts(config, providerId));
   } catch {
     throw new BoundAccountSelectionError(providerId, 'unavailable');
   }
@@ -211,7 +255,7 @@ async function resolveStrictPreferredToken(
     throw new BoundAccountSelectionError(providerId, 'empty-token');
   }
 
-  const remapped = remapReportForAccount(supportedModelsById.get(preferredId), ctx.resolvedModel);
+  const remapped = effectiveRemapFor(ctx, entriesById, supportedModelsById, preferredId);
   if (selector) maybeTouchLastUsed(selector, tokens, providerId, preferredId);
   ctx.reportSelection?.(preferredId, preferredId === activeAccountId, remapped);
   return token;
@@ -277,6 +321,9 @@ export function readSchedulableAccounts(
   accounts: SchedulableAccount[];
   activeAccountId?: string;
   supportedModelsById: Map<string, SupportedModels | undefined>;
+  /** Raw stored entries by id — feeds per-account overrides (model mappings)
+   *  WITHOUT a second credential-store read. */
+  entriesById: Map<string, SubscriptionAccountEntry<unknown>>;
 } {
   const raw =
     (config[ACCOUNTS_KEY[providerId]] as SubscriptionAccountEntry<unknown>[] | undefined) ?? [];
@@ -293,8 +340,11 @@ export function readSchedulableAccounts(
   const supportedModelsById = new Map<string, SupportedModels | undefined>(
     raw.map((a) => [a.id, a.supportedModels]),
   );
+  const entriesById = new Map<string, SubscriptionAccountEntry<unknown>>(
+    raw.map((a) => [a.id, a]),
+  );
   const activeAccountId = config[ACTIVE_KEY[providerId]] as string | undefined;
-  return { accounts, activeAccountId, supportedModelsById };
+  return { accounts, activeAccountId, supportedModelsById, entriesById };
 }
 
 /**
@@ -359,7 +409,7 @@ export async function resolveSelectedToken(
   }
   if (selector && tokens.getAccessTokenForAccount) {
     const config = await tokens.getFullConfig();
-    const { accounts, activeAccountId, supportedModelsById } = readSchedulableAccounts(config, providerId);
+    const { accounts, activeAccountId, supportedModelsById, entriesById } = readSchedulableAccounts(config, providerId);
     const groupAccounts = preferredGroup
       ? accounts.filter((account) => account.group === preferredGroup)
       : accounts;
@@ -419,10 +469,11 @@ export async function resolveSelectedToken(
       isPoolGated(candidates, health, resolvedModel) ||
       candidates.some((account) => account.schedulable === false) ||
       preferredGroup !== undefined;
-    // The remapped model to report for a selected account (object-form map) — or
-    // `undefined` (no remap) which the relay treats as "forward the body verbatim".
+    // The model to report for a selected account: its own model-mapping override
+    // (account-pool model routing) or `supportedModels` remap — or `undefined`
+    // (no remap) which the relay treats as "forward the body verbatim".
     const remapFor = (id: string): string | undefined =>
-      remapReportForAccount(supportedModelsById.get(id), resolvedModel);
+      ctx ? effectiveRemapFor(ctx, entriesById, supportedModelsById, id) : undefined;
 
     // Explicit pool fallback (provider/subscription duality): a strict binding
     // returned above, so this legacy selector path is reached only when the
@@ -487,7 +538,9 @@ export async function resolveSelectedToken(
         activeAccountId,
         persistedActive?.priority ?? DEFAULT_ACCOUNT_PRIORITY,
         now,
-        remapFor(activeAccountId) ?? resolvedModel,
+        // Allowance windows stay keyed off the `supportedModels` remap as before;
+        // an account-level mapping override is a routing concern, not a quota key.
+        remapReportForAccount(supportedModelsById.get(activeAccountId), resolvedModel) ?? resolvedModel,
       );
       if (activeAllowance.action === 'pause') {
         throw new AccountAllowanceExhaustedError(providerId, activeAllowance.resumeAt);

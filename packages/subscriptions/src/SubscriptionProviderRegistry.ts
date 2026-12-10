@@ -29,10 +29,7 @@ import { buildAntigravityUrl } from '@omnicross/core/transformer/transformers/An
 import { buildCodeAssistUrl } from '@omnicross/core/transformer/transformers/GeminiCodeAssistTransformer';
 
 import { CircuitBreakerRegistry } from './opencodego/CircuitBreaker';
-import {
-  DEFAULT_OPENCODEGO_FALLBACKS,
-  DEFAULT_OPENCODEGO_MODEL_MAP,
-} from './opencodego/defaults';
+import { DEFAULT_OPENCODEGO_MODEL_MAP } from './opencodego/defaults';
 import { buildOpenCodeGoUrl } from './opencodego/endpoints';
 import {
   type OpenCodeGoShape,
@@ -307,11 +304,15 @@ export class SubscriptionProviderRegistry {
           // chosen one — those are never attempted, never recorded, so they would
           // wedge permanently in half-open). When NO circuit is open this returns
           // the same first non-attempted entry as the prior `!attempted` filter.
+          // MODEL FALLBACK IS OPT-IN ONLY: the candidate list comes EXCLUSIVELY
+          // from the operator's per-scenario `fallbacks`. There is NO built-in
+          // chain — unattended failover belongs to the routing layer (key /
+          // upstream provider fallback), never to silent model escalation
+          // inside one provider (an explicit model choice must not be re-billed
+          // as a different model because one attempt failed). No configured
+          // list ⇒ `null` ⇒ the primary's own error surfaces unchanged.
           nextFallback: (scenario, attempted, config) => {
-            const list =
-              config?.fallbacks?.[scenario] ??
-              DEFAULT_OPENCODEGO_FALLBACKS[scenario] ??
-              [];
+            const list = config?.fallbacks?.[scenario] ?? [];
             for (const entry of list) {
               if (attempted.includes(entry.modelId)) continue;
               // Consult the breaker ONLY for this candidate; on admit, return

@@ -141,6 +141,9 @@ interface ChatCallPlan {
   readonly preferredAccountGroup?: string;
   /** Strict by default; pool fallback is an explicit endpoint opt-in. */
   readonly boundAccountFallbackPolicy?: RouteContext['boundAccountFallbackPolicy'];
+  /** The client's ORIGINAL requested model (pre route mapping) — matched
+   *  against the selected account's own `modelMappings` override. */
+  readonly requestedModel?: string;
   readonly chain: ResolvedTransformerChain;
   readonly transformerProvider: TransformerLLMProvider;
   readonly resolvedModel: string;
@@ -511,6 +514,7 @@ async function buildSubscriptionPlan(
     preferredAccountId: route.preferredAccountId,
     preferredAccountGroup: route.preferredAccountGroup,
     boundAccountFallbackPolicy: route.boundAccountFallbackPolicy,
+    requestedModel: route.requestedModel,
     chain,
     transformerProvider,
     resolvedModel: mappedModel,
@@ -545,6 +549,7 @@ async function runPipeline(
     preferredAccountId: plan.preferredAccountId,
     preferredAccountGroup: plan.preferredAccountGroup,
     boundAccountFallbackPolicy: plan.boundAccountFallbackPolicy,
+    requestedModel: plan.requestedModel,
   }, plan.resolveModelUrl);
   if ((selected.model !== plan.resolvedModel || selected.configuredModel !== plan.resolvedModel) && plan.rebuildForModel) {
     const rebuilt = await plan.rebuildForModel(selected.configuredModel);

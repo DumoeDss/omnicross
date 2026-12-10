@@ -22,7 +22,7 @@
 import type { TransformerContext, TransformerLogger } from '../types';
 import { readAnthropicSSE } from './AnthropicSSE';
 import { readGoogleReplayContent, type AnthropicReplayContent } from './AnthropicTypes';
-import { assertAnthropicChatStreamChunk } from './AnthropicStreamTypes';
+import { assertAnthropicChatStreamChunk, type ChatToolDelta } from './AnthropicStreamTypes';
 
 import {
   beginAnthropicImageDropScope,
@@ -107,6 +107,26 @@ function sniffErrorType(error: unknown): 'overloaded_error' | 'api_error' {
  * Accepts an optional `logger` for non-fatal parse-error reporting (matches
  * the AnthropicTransformer facade's previous `this.logger?.error` behaviour).
  */
+/**
+ * A DETERMINISTIC response-conversion failure (the upstream answered 2xx, but
+ * its stream/body could not be converted to the Anthropic wire).
+ *
+ * WHY IT EXISTS: the subscription fallback loop treats any THROWN attempt error
+ * as a model-health signal and advances to the next fallback model. A
+ * conversion bug (or an upstream shape variant) is not a model outage — the
+ * request already produced a response, and re-sending it on another (possibly
+ * far more expensive) model cannot fix a parser problem; it only bills extra
+ * requests and MASKS the real error behind the last model's failure. The loop
+ * therefore rethrows this type instead of advancing (see
+ * `runSubscriptionAttemptOutcome`), and the breaker never records it.
+ */
+export class StreamConversionError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options as ErrorOptions | undefined);
+    this.name = 'StreamConversionError';
+  }
+}
+
 export function convertOpenAIStreamToAnthropic(
   openaiStream: ReadableStream<Uint8Array>,
   _context?: TransformerContext,
@@ -224,7 +244,14 @@ export function convertOpenAIStreamToAnthropic(
           }
           // Chat interleaves argument fragments for parallel calls. Buffer each
           // call until completion so Anthropic blocks never receive deltas after stop.
-          for (const tool of delta.tool_calls ?? []) {
+          // `tool_calls` may arrive as an array (canonical), `null`, or a single
+          // bare call object (provider variants) — normalize all three.
+          const toolCalls: ChatToolDelta[] = delta.tool_calls == null
+            ? []
+            : Array.isArray(delta.tool_calls)
+              ? delta.tool_calls
+              : [delta.tool_calls];
+          for (const tool of toolCalls) {
             const index = tool.index ?? 0;
             let state = tools.get(index);
             if (!state) {
@@ -270,7 +297,16 @@ export function convertOpenAIStreamToAnthropic(
         if (!cancelled) controller.close();
       } catch (error) {
         await reader.cancel(error).catch(() => {});
-        if (!cancelled) controller.error(error);
+        if (!cancelled) {
+          // Tag deterministic conversion failures so the fallback loop can tell
+          // them apart from transport/model errors. Abort/timeout keeps its own
+          // identity (the caller handles client-gone separately).
+          const name = error instanceof Error ? error.name : '';
+          const tagged = name === 'AbortError' || name === 'TimeoutError' || error instanceof StreamConversionError
+            ? error
+            : new StreamConversionError(error instanceof Error ? error.message : String(error), { cause: error });
+          controller.error(tagged);
+        }
       } finally {
         clearPing();
         reader.releaseLock();

@@ -12,6 +12,7 @@ import {
   accountSupportsModel,
   remapForAccount,
   remapReportForAccount,
+  resolveAccountModelMapping,
 } from '../scheduler/accountModelMap';
 
 describe('accountSupportsModel', () => {
@@ -57,6 +58,54 @@ describe('remapForAccount', () => {
     expect(remapForAccount(['claude-opus-4'], 'claude-opus-4')).toBe('claude-opus-4');
     expect(remapForAccount(undefined, 'claude-opus-4')).toBe('claude-opus-4');
     expect(remapForAccount({ 'claude-sonnet-4': 'x' }, 'claude-opus-4')).toBe('claude-opus-4');
+  });
+});
+
+describe('resolveAccountModelMapping (account mapping override)', () => {
+  const rows = [
+    { source: '*', target: 'catch-all' },
+    { source: 'claude-sonnet-*', target: 'sonnet-target' },
+    { source: 'claude-opus-5-5', target: 'exact-target' },
+  ];
+
+  it('exact name wins over patterned wildcards and the catch-all', () => {
+    expect(resolveAccountModelMapping(rows, 'claude-opus-5-5')).toBe('exact-target');
+  });
+
+  it('patterned wildcard beats the catch-all (case-insensitive)', () => {
+    expect(resolveAccountModelMapping(rows, 'CLAUDE-SONNET-5-5')).toBe('sonnet-target');
+  });
+
+  it('falls through to the `*` catch-all', () => {
+    expect(resolveAccountModelMapping(rows, 'gpt-6-luna')).toBe('catch-all');
+  });
+
+  it('no rows / no match / blank requested model → undefined', () => {
+    expect(resolveAccountModelMapping(undefined, 'x')).toBeUndefined();
+    expect(resolveAccountModelMapping([], 'x')).toBeUndefined();
+    expect(resolveAccountModelMapping([{ source: 'a', target: 'b' }], 'x')).toBeUndefined();
+    expect(resolveAccountModelMapping(rows, '  ')).toBeUndefined();
+  });
+
+  it('an exact row with a blank target falls through; a patterned blank target stops', () => {
+    expect(
+      resolveAccountModelMapping(
+        [
+          { source: 'm', target: '  ' },
+          { source: '*', target: 'fallback' },
+        ],
+        'm',
+      ),
+    ).toBe('fallback');
+    expect(
+      resolveAccountModelMapping(
+        [
+          { source: 'm-*', target: '  ' },
+          { source: '*', target: 'fallback' },
+        ],
+        'm-x',
+      ),
+    ).toBeUndefined();
   });
 });
 

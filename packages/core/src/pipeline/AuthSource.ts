@@ -64,6 +64,13 @@ export interface AuthApplyHints {
    */
   reportSelection?: (accountId: string, isActive: boolean, remappedModel?: string) => void;
   /**
+   * OPTIONAL client-REQUESTED model id (pre route/gateway mapping) — matched
+   * against the selected account's own `modelMappings` override (account-pool
+   * model routing). Absent ⇒ the resolved `model` is used as the match source.
+   * BYO auth sources ignore it.
+   */
+  requestedModel?: string;
+  /**
    * OPTIONAL preferred subscription account id (provider/subscription duality).
    * When set, strict is the default; only the explicit `'pool'` policy permits
    * pool fallback. BYO auth sources ignore both binding hints.

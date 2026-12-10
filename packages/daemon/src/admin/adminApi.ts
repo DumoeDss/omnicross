@@ -167,6 +167,7 @@ import {
   refreshAccount,
   removeAccount,
   renameAccount,
+  setAccountModelMappings,
   setAccountPriority,
   setAccountProxy,
   setAccountSupportedModels,
@@ -398,6 +399,8 @@ export interface AdminApiDeps {
       marked: boolean;
       tier: 'local' | 'upstream' | 'generation';
       model?: string;
+      status?: number;
+      message?: string;
     }>;
   };
   /**
@@ -2296,6 +2299,12 @@ async function handleAccounts(
     // POST /accounts/:providerId/:accountId/supported-models { supportedModels }.
     if (method === 'POST' && rest[2] === 'supported-models') {
       return send(await setAccountSupportedModels(service, providerId, rest[1], await readJsonBody(req)));
+    }
+
+    // POST /accounts/:providerId/:accountId/model-mappings { modelMappings } —
+    // per-account model mapping override (account-pool model routing).
+    if (method === 'POST' && rest[2] === 'model-mappings') {
+      return send(await setAccountModelMappings(service, providerId, rest[1], await readJsonBody(req)));
     }
 
     // PUT /accounts/:providerId/active { id } → switch active account (STATUS-ONLY).

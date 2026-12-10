@@ -674,6 +674,9 @@ export async function testProviderModel(
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   let payload: Record<string, unknown>;
   if (effectiveFormat === 'anthropic') {
+    // Normalize a base-shaped row (`…/anthropic`, `…/v1`) to the Messages
+    // endpoint — POSTing the bare base answers 404/405 with an empty body.
+    url = anthropicMessagesUrlForRow(url);
     headers['x-api-key'] = resolvedKey;
     headers['anthropic-version'] = '2023-06-01';
     payload = { model, max_tokens: 16, messages: [{ role: 'user', content: prompt }] };
@@ -682,11 +685,14 @@ export async function testProviderModel(
     // row stores a BASE (`https://api.openai.com`) rather than the full endpoint
     // the chat rows store — so the path is appended when absent. Previously this
     // fell into the chat branch and POSTed a chat body at the bare base.
+    url = responsesUrlForRow(url);
     headers['Authorization'] = `Bearer ${resolvedKey}`;
-    if (!/\/responses$/.test(url)) url = `${url}/v1/responses`;
     payload = { model, max_output_tokens: 16, stream: false, input: prompt };
   } else {
-    // openai chat wire format (also covers azure-openai BYO rows).
+    // openai chat wire format (also covers azure-openai BYO rows). Rows may
+    // store the FULL endpoint or only a base — normalize like the relay does;
+    // a bare base used to answer 405 with an empty body.
+    url = chatCompletionsUrlForRow(url);
     headers['Authorization'] = `Bearer ${resolvedKey}`;
     payload = {
       model,
@@ -716,13 +722,17 @@ export async function testProviderModel(
     const latencyMs = Date.now() - startedAt;
     const text = await response.text().catch(() => '');
     if (!response.ok) {
-      let message = text.slice(0, 300);
+      let message = text.slice(0, 300).trim();
       try {
         const parsed = JSON.parse(text) as { error?: { message?: string }; message?: string };
         message = parsed?.error?.message || parsed?.message || message;
       } catch {
         // keep the raw slice
       }
+      // A 405/404 with an EMPTY body is the classic wrong-path answer (the base
+      // URL was POSTed as-is). Never hand the dialog an empty string — say what
+      // happened so "test failed" is actionable.
+      if (!message) message = `upstream returned HTTP ${response.status} with an empty body`;
       // An HTML page means the request never reached an API route: the
       // provider row's baseUrl points at the vendor's WEBSITE (root or a
       // console path) instead of the completion endpoint. The raw HTML slice
@@ -772,6 +782,26 @@ function extractSampleText(text: string, apiFormat: DaemonProviderConfig['apiFor
 export function chatCompletionsUrlForRow(baseUrl: string): string {
   const base = baseUrl.replace(/\/+$/, '');
   return /\/chat\/completions$/.test(base) ? base : `${base}/chat/completions`;
+}
+
+/**
+ * The Anthropic Messages endpoint for a BYO row's baseUrl. Like the chat
+ * helper, rows store EITHER the full endpoint (`…/v1/messages` — commandcode's
+ * anthropic variant) or a base (`…/anthropic`, `…/v1`); normalize both. The
+ * "test model" probe previously POSTed the bare base for base-shaped rows and
+ * got a 405/404 with an empty body.
+ */
+export function anthropicMessagesUrlForRow(baseUrl: string): string {
+  const base = baseUrl.replace(/\/+$/, '');
+  if (/\/messages$/.test(base)) return base;
+  return /\/v\d+$/.test(base) ? `${base}/messages` : `${base}/v1/messages`;
+}
+
+/** The OpenAI Responses endpoint for a BYO row's (possibly base) URL. */
+export function responsesUrlForRow(baseUrl: string): string {
+  const base = baseUrl.replace(/\/+$/, '');
+  if (/\/responses$/.test(base)) return base;
+  return /\/v\d+$/.test(base) ? `${base}/responses` : `${base}/v1/responses`;
 }
 
 // ── Key pool ──────────────────────────────────────────────────────────────

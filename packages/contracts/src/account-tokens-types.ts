@@ -231,6 +231,20 @@ export type AntigravityTokenConfig = {
 };
 
 /**
+ * One account-level model mapping row (account-pool model routing).
+ *
+ * `source` matches the client's REQUESTED model name — an exact id, a
+ * `*`-wildcard pattern (e.g. `claude-sonnet-*`), or the bare `*` catch-all —
+ * with the same precedence tiers as the gateway's upstream mapping table
+ * (exact → patterned wildcard → catch-all). `target` is the model id this
+ * account sends (and, on opencodego, the id that selects the wire/half).
+ */
+export type AccountModelMapping = {
+  source: string;
+  target: string;
+};
+
+/**
  * A single subscription account entry. The provider's existing token config
  * is carried verbatim under a nested `tokens` field; entry metadata
  * (`id`/`label`/`createdAt`) is kept cleanly separate from token material so
@@ -293,6 +307,16 @@ export type SubscriptionAccountEntry<TConfig> = {
    * not skip.
    */
   supportedModels?: string[] | Record<string, string>;
+  /**
+   * Per-account model mapping OVERRIDE (account-pool model routing). Rows are
+   * matched against the client's REQUESTED model with the same semantics as the
+   * upstream/gateway mapping table (exact name → patterned wildcard →
+   * `*` catch-all), and the winning target replaces the pool-level mapping's
+   * result for requests served by THIS account. OPTIONAL and non-secret: an
+   * existing `tokens.json` without it parses unchanged, and an account with no
+   * rows (or no matching row) keeps the account pool's own mapping config.
+   */
+  modelMappings?: AccountModelMapping[];
   /**
    * Persisted per-account client fingerprint identity (subscription-client-
    * fingerprint #7, P2). OPTIONAL, additive, NON-secret metadata (kept OUTSIDE the
@@ -433,6 +457,12 @@ export type SubscriptionAccountSanitized = {
    * map. Absent the account supports every model with no remap.
    */
   supportedModels?: string[] | Record<string, string>;
+  /**
+   * Per-account model mapping override (account-pool model routing), secret-free
+   * and carried verbatim for the admin editor. Absent ⇒ the account pool's own
+   * mapping config applies. See `SubscriptionAccountEntry.modelMappings`.
+   */
+  modelMappings?: AccountModelMapping[];
   /**
    * COARSE client-fingerprint status (subscription-client-fingerprint #7, D7)    * whether THIS account has a captured/frozen client identity in the in-memory
    * store. Present only when fingerprint replay is ENABLED (else absent the UI

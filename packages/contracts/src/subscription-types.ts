@@ -78,7 +78,10 @@ export interface OpenCodeGoTokenConfig {
   zenBaseUrl?: string;
   /** Optional override of the built-in model map per scenario. */
   modelMap?: Partial<Record<OpenCodeGoScenario, OpenCodeGoModelEntry>>;
-  /** Optional override of the built-in fallback chain per scenario. */
+  /** OPT-IN per-scenario model fallback list. There is NO built-in chain:
+   *  absent ⇒ a failed primary surfaces its own error (failover across
+   *  providers belongs to the routing layer, not to model escalation inside
+   *  one provider). */
   fallbacks?: Partial<Record<OpenCodeGoScenario, OpenCodeGoModelEntry[]>>;
   lastRefreshedAt?: string;
   errorMessage?: string;

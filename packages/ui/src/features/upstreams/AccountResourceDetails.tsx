@@ -9,6 +9,7 @@ import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { AccountAllowance } from '@/features/accounts/AccountAllowance';
+import { AccountModelMappingsEditor } from '@/features/accounts/AccountModelMappingsEditor';
 import { SupportedModelsEditor } from '@/features/accounts/SupportedModelsEditor';
 import { accountSchedulingState, type ManagedAccountRow } from '@/features/accounts/accountManagementModel';
 import type {
@@ -28,6 +29,11 @@ export interface AccountResourceDetailsProps {
   onSetSupportedModels: (
     supportedModels: string[] | Record<string, string> | undefined,
   ) => Promise<{ success: boolean; message?: string }>;
+  /** Per-account model mapping override (account-pool model routing). Optional —
+   *  only the opencodego pool renders it. */
+  onSetModelMappings?: (
+    modelMappings: import('@/daemon/types').AccountModelMappingView[] | undefined,
+  ) => Promise<{ success: boolean; message?: string }>;
   onTest: () => Promise<AccountConnectionTestResult>;
   onLoadEvents: () => Promise<{ success: boolean; events: AccountProbeRecord[]; message?: string }>;
   onRefreshAllowance?: () => Promise<{ success: boolean; message?: string }>;
@@ -40,6 +46,7 @@ export function AccountResourceDetails({
   onPatch,
   onSetProxy,
   onSetSupportedModels,
+  onSetModelMappings,
   onTest,
   onLoadEvents,
   onRefreshAllowance,
@@ -57,6 +64,7 @@ export function AccountResourceDetails({
   // Low-frequency sections — each independently collapsed, hidden until needed.
   const [proxyOpen, setProxyOpen] = useState(false);
   const [modelsOpen, setModelsOpen] = useState(false);
+  const [modelMappingsOpen, setModelMappingsOpen] = useState(false);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [dangerOpen, setDangerOpen] = useState(false);
   const persistedTags = account.tags.join(', ');
@@ -177,6 +185,22 @@ export function AccountResourceDetails({
           onClear={() => void onSetSupportedModels(undefined)}
         />
       </CollapsibleSection>
+
+      {onSetModelMappings && account.providerId === 'opencodego' ? (
+        <CollapsibleSection
+          open={modelMappingsOpen}
+          onToggle={() => setModelMappingsOpen((v) => !v)}
+          title={t('accounts.detail.modelMappings')}
+        >
+          <AccountModelMappingsEditor
+            key={`${account.providerId}:${account.id}:mappings`}
+            value={account.modelMappings}
+            busy={busy}
+            onSave={(value) => void onSetModelMappings(value)}
+            onClear={() => void onSetModelMappings(undefined)}
+          />
+        </CollapsibleSection>
+      ) : null}
 
       <CollapsibleSection open={diagnosticsOpen} onToggle={() => setDiagnosticsOpen((v) => !v)} title={t('accounts.management.tabs.diagnostics')}>
         <div className="space-y-4">

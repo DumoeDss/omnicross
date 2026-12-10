@@ -67,6 +67,7 @@ export function OpenCodeGoAccountCard({
     setAccountPriority,
     setAccountProxy,
     setAccountSupportedModels,
+    setAccountModelMappings,
   } = accountsApi;
 
   const [formOpen, setFormOpen] = useState(false);
@@ -157,6 +158,7 @@ export function OpenCodeGoAccountCard({
             onSetPriority={(id, priority) => setAccountPriority('opencodego', id, priority)}
             onSetProxy={(id, proxy) => setAccountProxy('opencodego', id, proxy)}
             onSetSupportedModels={(id, models) => setAccountSupportedModels('opencodego', id, models)}
+            onSetModelMappings={(id, mappings) => setAccountModelMappings('opencodego', id, mappings)}
             onRefreshAllowance={
               accountsApi.refreshOpenCodeGoAccountAllowance
                 ? (id) => accountsApi.refreshOpenCodeGoAccountAllowance(id)
