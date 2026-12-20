@@ -410,6 +410,44 @@ describe('reasoning and tool stream semantics', () => {
     expect(result.usage).toMatchObject({ input_tokens: 8, output_tokens: 7, cache_read_input_tokens: 4 });
   });
 
+  it('ignores empty reasoning echoes so interleaved content stays in one text block', async () => {
+    const src = makeSource();
+    const send = (delta: Record<string, unknown>, finish_reason: string | null = null) =>
+      src.send(openaiChunk({ choices: [{ index: 0, delta, finish_reason }] }));
+    send({ reasoning_content: '计划' });
+    // DeepSeek (via opencodego) repeats `reasoning_content: ""` on every content
+    // chunk after thinking ends; an empty echo must not flip the active block.
+    for (const piece of ['`Live', 'CameraBinding` PART', ' 1 完成']) {
+      send({ reasoning_content: '', content: piece });
+    }
+    send({ reasoning_content: '' }, 'stop');
+    src.close();
+    const text = await drain(convertOpenAIStreamToAnthropic(src.stream));
+    expect(dataEvents(text).filter((e) => e['type'] === 'content_block_start')).toEqual([
+      { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } },
+      { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } },
+    ]);
+    const result = JSON.parse(await aggregateAnthropicSseToJsonBody(new Response(text)));
+    expect(result.content).toEqual([
+      { type: 'thinking', thinking: '计划' },
+      { type: 'text', text: '`LiveCameraBinding` PART 1 完成' },
+    ]);
+  });
+
+  it('does not open an empty thinking block for empty reasoning echoes before tool calls', async () => {
+    const src = makeSource();
+    const send = (delta: Record<string, unknown>, finish_reason: string | null = null) =>
+      src.send(openaiChunk({ choices: [{ index: 0, delta, finish_reason }] }));
+    send({ reasoning_content: '' });
+    send({ reasoning_content: '', tool_calls: [{ index: 0, id: 'call_1', function: { name: 'lookup', arguments: '{}' } }] });
+    send({ reasoning_content: '' }, 'tool_calls');
+    src.close();
+    const text = await drain(convertOpenAIStreamToAnthropic(src.stream));
+    expect(dataEvents(text).filter((e) => e['type'] === 'content_block_start')).toEqual([
+      { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'call_1', name: 'lookup', input: {} } },
+    ]);
+  });
+
   it('round-trips separate thinking blocks and split signatures, including a thinking-only ending', async () => {
     const src = makeSource();
     const send = (event: Record<string, unknown>) => src.send(`data: ${JSON.stringify(event)}\n\n`);

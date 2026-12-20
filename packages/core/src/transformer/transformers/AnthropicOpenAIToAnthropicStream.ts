@@ -221,13 +221,19 @@ export function convertOpenAIStreamToAnthropic(
           if (Array.isArray(delta.images) && delta.images.length) noteDroppedInlineImages(delta.images.length);
           const thinking = typeof delta.thinking === 'string' ? { content: delta.thinking } : delta.thinking;
           const reasoning = thinking?.content ?? delta.reasoning_content;
-          if ((typeof reasoning === 'string' && (!replay || reasoning.length > 0)) ||
-            (!replay && thinking?.signature !== undefined)) {
+          // Empty reasoning/signature echoes are NOT block signals. DeepSeek
+          // (via opencodego) repeats `reasoning_content: ""` on every content
+          // chunk after thinking ends; treating that as thinking flips
+          // thinking↔text per chunk, shattering one reply into dozens of tiny
+          // content blocks (Claude Code renders each block separately).
+          const hasReasoningText = typeof reasoning === 'string' && reasoning.length > 0;
+          const hasSignature = !replay && typeof thinking?.signature === 'string' && thinking.signature.length > 0;
+          if (hasReasoningText || hasSignature) {
             openBlock('thinking', thinking?.index);
-            if (typeof reasoning === 'string' && reasoning.length) {
+            if (hasReasoningText && typeof reasoning === 'string') {
               emit({ type: 'content_block_delta', index: active!.index, delta: { type: 'thinking_delta', thinking: reasoning } });
             }
-            if (!replay && typeof thinking?.signature === 'string') {
+            if (hasSignature && typeof thinking?.signature === 'string') {
               emit({ type: 'content_block_delta', index: active!.index, delta: { type: 'signature_delta', signature: thinking.signature } });
             }
           }
