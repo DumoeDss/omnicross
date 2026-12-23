@@ -381,6 +381,24 @@ describe('validateReducedResponsesRequest', () => {
     }, chatCapabilities)).toEqual([]);
   });
 
+  it('admits inline input_audio parts (degraded by the decoder, not a 400)', () => {
+    // codex's script runner turns printed audio data URLs into `input_audio`
+    // output parts. No reduced wire can carry audio, so the gate admits the
+    // inline shape and the decode leaves an explicit omission note.
+    expect(validateReducedResponsesRequest({
+      input: [
+        { type: 'message', role: 'user', content: [
+          { type: 'input_audio', audio_url: 'data:audio/wav;base64,QUJD' },
+        ] },
+        { type: 'custom_tool_call', call_id: 'call_1', name: 'exec', input: 'python -c ...' },
+        { type: 'custom_tool_call_output', call_id: 'call_1', output: [
+          { type: 'input_text', text: 'Script completed' },
+          { type: 'input_audio', audio_url: 'data:audio/wav;base64,REVG' },
+        ] },
+      ],
+    }, chatCapabilities)).toEqual([]);
+  });
+
   const rejected: Array<[string, Record<string, unknown>, string]> = [
     ['state reference', { input: 'x', previous_response_id: 'resp_secret' }, '$.previous_response_id'],
     ['background', { input: 'x', background: true }, '$.background'],
@@ -399,7 +417,8 @@ describe('validateReducedResponsesRequest', () => {
     // array level (a coding agent with no hands must not fail silently).
     ['hosted-only tools', { input: 'x', tools: [{ type: 'web_search_preview' }] }, '$.tools'],
     ['image file reference', { input: [{ role: 'user', content: [{ type: 'input_image', file_id: 'file_secret' }] }] }, '$.input[0].content[0].file_id'],
-    ['audio part', { input: [{ role: 'user', content: [{ type: 'input_audio', audio_url: 'secret' }] }] }, '$.input[0].content[0].type'],
+    ['audio reference', { input: [{ role: 'user', content: [{ type: 'input_audio', audio_url: '' }] }] }, '$.input[0].content[0].audio_url'],
+    ['audio file field', { input: [{ role: 'user', content: [{ type: 'input_audio', file_id: 'file_secret' }] }] }, '$.input[0].content[0].file_id'],
     ['file part', { input: [{ role: 'user', content: [{ type: 'input_file', file_id: 'file_secret' }] }] }, '$.input[0].content[0].type'],
     ['hosted call item', { input: [{ type: 'local_shell_call', call_id: 'call_1', action: {} }] }, '$.input[0].type'],
     ['unknown item type', { input: [{ type: 'future_item', role: 'user', content: 'x' }] }, '$.input[0].type'],

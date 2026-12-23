@@ -23,6 +23,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { OpenAIResponseTransformer } from '../transformers/OpenAIResponseTransformer';
+import { droppedFieldCounts } from '../transformWarnings';
 import { setDsmlSalvageMode } from '../transformers/utils/dsmlToolCalls';
 import type { TransformerContext, UnifiedChatRequest } from '../types';
 
@@ -523,6 +524,37 @@ describe('OpenAIResponseTransformer — endpoint direction', () => {
       ]);
       // text-only content keeps the historical plain-string shape
       expect(unified.messages[unified.messages.length - 1].content).toBe('plain follow-up');
+    });
+
+    it('replaces inline input_audio tool outputs with an explicit omission note + audit', async () => {
+      // codex's script runner turns a printed audio data URL into an
+      // `input_audio` output part (real rollout, 2026-12-16). No reduced wire
+      // can carry audio in a tool result: the text stays, the clip becomes an
+      // explicit marker (never silently dropped), and the drop is audited.
+      const before = droppedFieldCounts['input_audio\0openai-responses'] ?? 0;
+      const unified = await transformer.transformRequestOut({
+        model: 'm',
+        input: [
+          { type: 'custom_tool_call', call_id: 'call_1', name: 'exec', input: 'python -c "print(wav_b64)"' },
+          { type: 'custom_tool_call_output', call_id: 'call_1', output: [
+            { type: 'input_text', text: 'Script completed\nOutput:\n' },
+            { type: 'input_audio', audio_url: 'data:audio/wav;base64,UklGRiQ=' },
+          ] },
+          { type: 'function_call', call_id: 'call_2', name: 'view', arguments: '{}' },
+          { type: 'function_call_output', call_id: 'call_2', output: [
+            { type: 'input_audio', audio_url: 'data:audio/wav;base64,UklGRiQ=' },
+          ] },
+        ],
+      }, mockContext);
+
+      const toolContents = unified.messages
+        .filter((m) => m.role === 'tool')
+        .map((m) => m.content);
+      expect(toolContents[0]).toContain('Script completed');
+      expect(toolContents[0]).toContain('[audio omitted: the target model does not support audio input]');
+      expect(toolContents[1]).toBe('[audio omitted: the target model does not support audio input]');
+      expect(JSON.stringify(unified.messages)).not.toContain('UklGRiQ=');
+      expect((droppedFieldCounts['input_audio\0openai-responses'] ?? 0) - before).toBe(1);
     });
 
     it('falls back to `prompt` when `instructions` is absent', async () => {

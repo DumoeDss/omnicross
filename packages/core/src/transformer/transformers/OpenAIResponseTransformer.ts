@@ -445,6 +445,7 @@ export class OpenAIResponseTransformer implements Transformer {
     delete context.responsesReasoningReplay;
     const messages: UnifiedMessage[] = [];
     context.responsesDecodedMessages = messages;
+    const decodeNotes: ResponsesDecodeNotes = { audioOmitted: false };
     // codex ships its tool declarations inside an `additional_tools` INPUT item
     // rather than the top-level `tools` field. The catalog is collected in a
     // PRE-PASS so every history tool call can be checked against it — codex's
@@ -558,13 +559,13 @@ export class OpenAIResponseTransformer implements Transformer {
           // No `call_id`: a client-side result with no call to answer — a
           // `tool` message cannot represent it (see clientToolResultNote).
           if (typeof entry.call_id !== 'string' || !entry.call_id) {
-            messages.push(clientToolResultNote(entry));
+            messages.push(clientToolResultNote(entry, decodeNotes));
             continue;
           }
           rememberCustomCall(codexTools, entry.call_id);
           messages.push({
             role: 'tool',
-            content: responsesContentToUnified(entry.output) ?? '',
+            content: responsesContentToUnified(entry.output, decodeNotes) ?? '',
             tool_call_id: (entry.call_id as string) || undefined,
           });
           continue;
@@ -626,12 +627,12 @@ export class OpenAIResponseTransformer implements Transformer {
           // No `call_id`: a client-side result with no call to answer — a
           // `tool` message cannot represent it (see clientToolResultNote).
           if (typeof entry.call_id !== 'string' || !entry.call_id) {
-            messages.push(clientToolResultNote(entry));
+            messages.push(clientToolResultNote(entry, decodeNotes));
             continue;
           }
           messages.push({
             role: 'tool',
-            content: responsesContentToUnified(entry.output) ?? '',
+            content: responsesContentToUnified(entry.output, decodeNotes) ?? '',
             tool_call_id: (entry.call_id as string) || undefined,
           });
           continue;
@@ -696,7 +697,7 @@ export class OpenAIResponseTransformer implements Transformer {
           if (!text) continue;
           messages.push({ role: 'system', content: text });
         } else if (role === 'user' || role === 'assistant') {
-          const content = responsesContentToUnified(entry.content);
+          const content = responsesContentToUnified(entry.content, decodeNotes);
           if (content === undefined) continue;
           messages.push({ role, content, ...(entry.extra_content ? { extra_content: entry.extra_content } : {}) });
           if (role === 'assistant') attachPendingReasoning();
@@ -763,6 +764,9 @@ export class OpenAIResponseTransformer implements Transformer {
     // forwarded. `prompt_cache_key` is consumed by the ingress (session
     // derivation / cache attribution) before this point and needs no audit.
     if (req.store !== undefined) recordDroppedField(result, 'store', 'openai-responses');
+    // Inline audio clips have no channel on any reduced wire: the decode left
+    // an explicit placeholder in their place; audit the drop (field name only).
+    if (decodeNotes.audioOmitted) recordDroppedField(result, 'input_audio', 'openai-responses');
     if (req.include !== undefined) recordDroppedField(result, 'include', 'openai-responses');
     if (req.truncation !== undefined) recordDroppedField(result, 'truncation', 'openai-responses');
     if (req.text?.verbosity !== undefined) {
@@ -969,6 +973,18 @@ export class OpenAIResponseTransformer implements Transformer {
 const TEXT_PART_TYPES = new Set(['text', 'input_text', 'output_text', 'summary_text']);
 
 /**
+ * Inline audio clips (codex's script runner turns a printed audio data URL
+ * into an `input_audio` output part). No reduced target has a channel for
+ * audio in a tool result, so the clip becomes this explicit marker instead of
+ * vanishing silently; the drop is recorded on the audit channel.
+ */
+const AUDIO_PART_OMITTED = '[audio omitted: the target model does not support audio input]';
+
+interface ResponsesDecodeNotes {
+  audioOmitted: boolean;
+}
+
+/**
  * Responses `input` item types with no OpenAI-chat equivalent — dropped on decode.
  *
  * - `agent_message` — codex multi-agent inbound message; no chat role fits it.
@@ -994,11 +1010,11 @@ const SKIPPED_INPUT_ITEM_TYPES = new Set(['agent_message', 'configuration_update
  * `tool_call_id` — cannot represent it. The output is conversation content,
  * so it rides as a user note rather than being dropped.
  */
-function clientToolResultNote(entry: Record<string, unknown>): UnifiedMessage {
+function clientToolResultNote(entry: Record<string, unknown>, notes: ResponsesDecodeNotes): UnifiedMessage {
   const namespace = typeof entry.namespace === 'string' && entry.namespace ? `${entry.namespace}.` : '';
   const name = typeof entry.name === 'string' ? entry.name : 'unknown tool';
   const label = `[Tool result: ${namespace}${name}]`;
-  const output = responsesContentToUnified(entry.output);
+  const output = responsesContentToUnified(entry.output, notes);
   if (Array.isArray(output)) return { role: 'user', content: [{ type: 'text', text: label }, ...output] };
   return { role: 'user', content: output ? `${label}\n${output}` : label };
 }
@@ -1031,6 +1047,7 @@ function unifiedContentToResponses(content: UnifiedMessage['content'], assistant
 
 function responsesContentToUnified(
   content: unknown,
+  notes: ResponsesDecodeNotes,
 ): string | Array<{ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }> | undefined {
   if (typeof content === 'string') return content;
   if (!Array.isArray(content)) return undefined;
@@ -1047,6 +1064,13 @@ function responsesContentToUnified(
         url: part.image_url,
         ...(part.detail === 'auto' || part.detail === 'low' || part.detail === 'high' ? { detail: part.detail } : {}),
       } });
+      continue;
+    }
+    if (part.type === 'input_audio') {
+      if (typeof part.audio_url === 'string' && part.audio_url) {
+        notes.audioOmitted = true;
+        blocks.push({ type: 'text', text: AUDIO_PART_OMITTED });
+      }
       continue;
     }
     if (part.type === 'refusal' && typeof part.refusal === 'string') {

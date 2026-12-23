@@ -187,6 +187,19 @@ function validateTextPart(value: unknown, path: string, dropped: string[]): void
     if (value.detail !== undefined) assertString(value.detail, `${path}.detail`);
     return;
   }
+  // Inline audio clips (codex's script-runner turns a printed audio data URL
+  // into an `input_audio` output part). No reduced target can carry audio in
+  // a tool result, so the decode replaces it with an explicit text
+  // placeholder + drop audit (same degrade as `image omitted` on a
+  // non-vision model) instead of 400-ing the whole resumed session. Only the
+  // INLINE form is admitted; a file reference cannot be served here.
+  if (type === 'input_audio') {
+    assertOnlyFields(value, AUDIO_PART_FIELDS, path);
+    if (typeof value.audio_url !== 'string' || !value.audio_url) {
+      fail(`${path}.audio_url`, 'must be an inline audio URL (file references cannot be relayed)');
+    }
+    return;
+  }
   if (typeof type !== 'string' || !Object.hasOwn(TEXT_PART_TYPES, type)) {
     fail(`${path}.type`, 'is not a supported text content part');
   }
@@ -215,6 +228,7 @@ const OUTPUT_FIELDS: StringLookup = { type: true, call_id: true, output: true };
 const NAMED_OUTPUT_FIELDS: StringLookup = { type: true, name: true, namespace: true, output: true };
 const ADDITIONAL_TOOLS_FIELDS: StringLookup = { type: true, role: true, tools: true };
 const IMAGE_PART_FIELDS: StringLookup = { type: true, image_url: true, detail: true };
+const AUDIO_PART_FIELDS: StringLookup = { type: true, audio_url: true };
 const TEXT_PART_FIELDS: StringLookup = { type: true, text: true };
 const FUNCTION_TOOL_FIELDS: StringLookup = { type: true, name: true, description: true, parameters: true };
 const CUSTOM_TOOL_FIELDS: StringLookup = { type: true, name: true, description: true, format: true };
